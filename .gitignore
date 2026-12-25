@@ -1,0 +1,24 @@
+# Gradle & build outputs
+.gradle/
+build/
+app/build/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local machine config & SDK paths
+local.properties
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Keystores & signing secrets
+*.jks
+*.keystore
+
+# Logs & temporary files
+*.log
+/tmp/

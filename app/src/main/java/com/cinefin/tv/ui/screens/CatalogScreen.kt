@@ -1,0 +1,451 @@
+package com.cinefin.tv.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.cinefin.tv.data.api.JellyfinRepository
+import com.cinefin.tv.data.model.BaseItemDto
+import com.cinefin.tv.ui.components.CinefinButton
+import com.cinefin.tv.ui.components.CinefinErrorView
+import com.cinefin.tv.ui.components.CinefinFilterChip
+import com.cinefin.tv.ui.components.CinefinLoadingView
+import com.cinefin.tv.ui.components.CinefinPosterCard
+import com.cinefin.tv.ui.components.CinefinSectionHeader
+import com.cinefin.tv.ui.theme.CinefinColors
+import kotlinx.coroutines.launch
+
+private enum class CatalogSort(val label: String, val sortBy: String, val sortOrder: String) {
+    RECENT("Recientes", "DateCreated,SortName", "Descending"),
+    RATING("Valoración", "CommunityRating,SortName", "Descending"),
+    YEAR_DESC("Año ↓", "ProductionYear,SortName", "Descending"),
+    YEAR_ASC("Año ↑", "ProductionYear,SortName", "Ascending"),
+    TITLE("Título", "SortName", "Ascending"),
+    RANDOM("Aleatorio", "Random", "Ascending")
+}
+
+private val DECADES = listOf(
+    "2020s" to (2020..2029),
+    "2010s" to (2010..2019),
+    "2000s" to (2000..2009),
+    "1990s" to (1990..1999),
+    "1980s" to (1980..1989),
+    "1970s" to (1970..1979),
+    "1960s" to (1960..1969),
+    "1950s" to (1950..1959),
+    "1940s" to (1940..1949),
+    "1930s" to (1930..1939),
+    "Clásico (<30)" to (1895..1929)
+)
+
+private enum class DurationFilter(val label: String, val matches: (Int?) -> Boolean) {
+    NINETY("Tengo 90 min", { mins -> mins != null && mins <= 90 }),
+    MEDIUM("90–120 min", { mins -> mins != null && mins in 91..120 }),
+    LONG("> 120 min", { mins -> mins != null && mins > 120 })
+}
+
+private val COMMON_COUNTRIES = listOf(
+    "España", "Francia", "Italia", "EE. UU.", "Reino Unido",
+    "Japón", "Alemania", "Corea del Sur", "URSS", "Rusia",
+    "Suecia", "Dinamarca", "Irán", "Polonia", "Bélgica",
+    "México", "Argentina", "Hong Kong", "China", "Taiwán"
+)
+
+@Composable
+fun CatalogScreen(
+    repository: JellyfinRepository,
+    onOpenItem: (BaseItemDto) -> Unit,
+    onOpenPerson: (String, String) -> Unit,
+    onOpenRandomPicker: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+
+    var libraries by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
+    var selectedLibrary by remember { mutableStateOf<BaseItemDto?>(null) }
+
+    var genres by remember { mutableStateOf<List<String>>(emptyList()) }
+    var directors by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
+
+    var selectedGenre by remember { mutableStateOf<String?>(null) }
+    var selectedDecade by remember { mutableStateOf<Pair<String, IntRange>?>(null) }
+    var selectedCountry by remember { mutableStateOf<String?>(null) }
+    var selectedDuration by remember { mutableStateOf<DurationFilter?>(null) }
+    var selectedSort by remember { mutableStateOf(CatalogSort.RECENT) }
+    var onlyFavorites by remember { mutableStateOf(false) }
+    var showFilters by remember { mutableStateOf(false) }
+
+    var items by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var isLoadingMore by remember { mutableStateOf(false) }
+    var canLoadMore by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val hasLocalFilter = selectedCountry != null || selectedDuration != null
+    val pageSize = if (hasLocalFilter) 400 else 60
+
+    fun activeItemTypes(lib: BaseItemDto?): String? = when (lib?.collectionType?.lowercase()) {
+        "movies" -> "Movie"
+        "tvshows" -> "Series"
+        "boxsets" -> "BoxSet"
+        null -> "Movie,Series"
+        else -> null
+    }
+
+    fun yearsParam(): String? = selectedDecade?.second?.joinToString(",")
+
+    fun loadFirstPage() {
+        isLoading = true
+        error = null
+        canLoadMore = true
+        scope.launch {
+            repository.getLibraryItems(
+                parentId = selectedLibrary?.id,
+                includeItemTypes = activeItemTypes(selectedLibrary),
+                sortBy = selectedSort.sortBy,
+                sortOrder = selectedSort.sortOrder,
+                genres = selectedGenre,
+                years = yearsParam(),
+                isFavorite = if (onlyFavorites) true else null,
+                startIndex = 0,
+                limit = pageSize
+            ).onSuccess { result ->
+                items = result
+                canLoadMore = result.size >= pageSize
+            }.onFailure { err ->
+                error = err.message ?: "Error al cargar el catálogo"
+            }
+            isLoading = false
+        }
+    }
+
+    fun loadMore() {
+        if (isLoading || isLoadingMore || !canLoadMore || selectedSort == CatalogSort.RANDOM) return
+        isLoadingMore = true
+        scope.launch {
+            repository.getLibraryItems(
+                parentId = selectedLibrary?.id,
+                includeItemTypes = activeItemTypes(selectedLibrary),
+                sortBy = selectedSort.sortBy,
+                sortOrder = selectedSort.sortOrder,
+                genres = selectedGenre,
+                years = yearsParam(),
+                isFavorite = if (onlyFavorites) true else null,
+                startIndex = items.size,
+                limit = pageSize
+            ).onSuccess { result ->
+                items = (items + result).distinctBy { it.id }
+                canLoadMore = result.size >= pageSize
+            }
+            isLoadingMore = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        libraries = repository.getLibraries().getOrDefault(emptyList())
+        directors = repository.getDirectors(limit = 30).getOrDefault(emptyList())
+    }
+
+    LaunchedEffect(selectedLibrary) {
+        val filters = repository.getLibraryFilters(
+            parentId = selectedLibrary?.id,
+            includeItemTypes = activeItemTypes(selectedLibrary)
+        ).getOrNull()
+        genres = filters?.genres?.sorted() ?: emptyList()
+    }
+
+    LaunchedEffect(selectedLibrary, selectedGenre, selectedDecade, selectedCountry, selectedDuration, selectedSort, onlyFavorites) {
+        loadFirstPage()
+    }
+
+    val displayedItems = remember(items, selectedCountry, selectedDuration) {
+        items.filter { dto ->
+            val countryOk = selectedCountry == null || dto.normalizedCountries.any {
+                it.equals(selectedCountry, ignoreCase = true)
+            }
+            val durationOk = selectedDuration == null || selectedDuration!!.matches(dto.runtimeMinutes)
+            countryOk && durationOk
+        }
+    }
+
+    val availableCountries = remember(items) {
+        (COMMON_COUNTRIES + items.flatMap { it.normalizedCountries }).distinct()
+    }
+
+    val activeFilterCount = listOfNotNull(
+        selectedGenre,
+        selectedDecade,
+        selectedCountry,
+        selectedDuration,
+        if (onlyFavorites) "fav" else null
+    ).size
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CinefinColors.Background)
+            .padding(top = 28.dp)
+    ) {
+        // Header + Filter toggle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 42.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            CinefinSectionHeader(
+                title = selectedLibrary?.name ?: "Catálogo completo",
+                eyebrow = buildString {
+                    append("${displayedItems.size}${if (canLoadMore && !hasLocalFilter) "+" else ""} TÍTULOS")
+                    selectedDecade?.let { append(" · ${it.first.uppercase()}") }
+                    selectedCountry?.let { append(" · ${it.uppercase()}") }
+                    selectedDuration?.let { append(" · ${it.label.uppercase()}") }
+                    selectedGenre?.let { append(" · ${it.uppercase()}") }
+                },
+                modifier = Modifier.weight(1f)
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CinefinButton(
+                    text = "Aleatoria",
+                    icon = Icons.Rounded.Casino,
+                    primary = false,
+                    onClick = onOpenRandomPicker
+                )
+                if (activeFilterCount > 0) {
+                    CinefinButton(
+                        text = "Limpiar ($activeFilterCount)",
+                        icon = Icons.Rounded.Close,
+                        primary = false,
+                        onClick = {
+                            selectedGenre = null
+                            selectedDecade = null
+                            selectedCountry = null
+                            selectedDuration = null
+                            onlyFavorites = false
+                        }
+                    )
+                }
+                CinefinButton(
+                    text = if (showFilters) "Ocultar filtros" else "Filtros",
+                    icon = Icons.Rounded.FilterList,
+                    primary = showFilters || activeFilterCount > 0,
+                    onClick = { showFilters = !showFilters }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // Libraries & Sort row
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 42.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            item {
+                CinefinFilterChip(
+                    label = "Todo",
+                    selected = selectedLibrary == null,
+                    onClick = { selectedLibrary = null }
+                )
+            }
+            items(libraries, key = { it.id }) { lib ->
+                CinefinFilterChip(
+                    label = lib.name,
+                    selected = selectedLibrary?.id == lib.id,
+                    onClick = { selectedLibrary = lib }
+                )
+            }
+            item {
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(20.dp)
+                        .background(CinefinColors.Border)
+                )
+                Spacer(Modifier.width(10.dp))
+            }
+            item {
+                CinefinFilterChip(
+                    label = "★ Favoritos",
+                    selected = onlyFavorites,
+                    onClick = { onlyFavorites = !onlyFavorites }
+                )
+            }
+            items(CatalogSort.entries) { option ->
+                CinefinFilterChip(
+                    label = option.label,
+                    selected = selectedSort == option,
+                    onClick = { selectedSort = option }
+                )
+            }
+        }
+
+        // Expandable Filmin-style Filters drawer (Decades, Genres, Directors)
+        AnimatedVisibility(visible = showFilters) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 42.dp, vertical = 14.dp)
+                    .background(CinefinColors.Surface, RoundedCornerShape(10.dp))
+                    .border(1.dp, CinefinColors.Border, RoundedCornerShape(10.dp))
+                    .padding(vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                FilterRowSection(
+                    label = "DÉCADA",
+                    items = DECADES.map { it.first },
+                    selected = selectedDecade?.first,
+                    onSelect = { label ->
+                        selectedDecade = if (selectedDecade?.first == label) null
+                        else DECADES.firstOrNull { it.first == label }
+                    }
+                )
+                FilterRowSection(
+                    label = "DURACIÓN",
+                    items = DurationFilter.entries.map { it.label },
+                    selected = selectedDuration?.label,
+                    onSelect = { label ->
+                        selectedDuration = if (selectedDuration?.label == label) null
+                        else DurationFilter.entries.firstOrNull { it.label == label }
+                    }
+                )
+                FilterRowSection(
+                    label = "PAÍS",
+                    items = availableCountries,
+                    selected = selectedCountry,
+                    onSelect = { country ->
+                        selectedCountry = if (selectedCountry == country) null else country
+                    }
+                )
+                if (genres.isNotEmpty()) {
+                    FilterRowSection(
+                        label = "GÉNERO",
+                        items = genres,
+                        selected = selectedGenre,
+                        onSelect = { genre ->
+                            selectedGenre = if (selectedGenre == genre) null else genre
+                        }
+                    )
+                }
+                if (directors.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "DIRECTORES",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CinefinColors.TextMuted,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(directors, key = { it.id }) { dir ->
+                                CinefinFilterChip(
+                                    label = dir.name,
+                                    selected = false,
+                                    onClick = { onOpenPerson(dir.id, dir.name) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        when {
+            isLoading && items.isEmpty() -> CinefinLoadingView("Explorando catálogo…")
+            error != null && items.isEmpty() -> CinefinErrorView(error ?: "Error", onRetry = { loadFirstPage() })
+            displayedItems.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "No se encontraron títulos con los filtros seleccionados",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = CinefinColors.TextMuted
+                )
+            }
+            else -> LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 148.dp),
+                contentPadding = PaddingValues(horizontal = 42.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                itemsIndexed(displayedItems, key = { _, it -> it.id }) { index, item ->
+                    if (!hasLocalFilter && index >= displayedItems.size - 12 && canLoadMore && !isLoadingMore) {
+                        LaunchedEffect(items.size) { loadMore() }
+                    }
+                    CinefinPosterCard(
+                        item = item,
+                        imageUrl = repository.primaryImageUrl(item, maxWidth = 380),
+                        width = 152.dp,
+                        onClick = { onOpenItem(item) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterRowSection(
+    label: String,
+    items: List<String>,
+    selected: String?,
+    onSelect: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = CinefinColors.TextMuted,
+            modifier = Modifier.padding(horizontal = 16.dp)
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(items) { item ->
+                CinefinFilterChip(
+                    label = item,
+                    selected = selected == item,
+                    onClick = { onSelect(item) }
+                )
+            }
+        }
+    }
+}

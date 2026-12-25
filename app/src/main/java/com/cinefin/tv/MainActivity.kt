@@ -1,0 +1,423 @@
+package com.cinefin.tv
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.cinefin.tv.data.model.BaseItemDto
+import com.cinefin.tv.data.remote.RemoteSearchServer
+import com.cinefin.tv.ui.components.CinefinSidebarRail
+import com.cinefin.tv.ui.navigation.AppDestination
+import com.cinefin.tv.ui.navigation.AudioMode
+import com.cinefin.tv.ui.navigation.CinefinNavigator
+import com.cinefin.tv.ui.navigation.TopTab
+import com.cinefin.tv.ui.screens.CatalogScreen
+import com.cinefin.tv.ui.screens.CollectionDetailScreen
+import com.cinefin.tv.ui.screens.CollectionsScreen
+import com.cinefin.tv.ui.screens.DetailScreen
+import com.cinefin.tv.ui.screens.HistoryScreen
+import com.cinefin.tv.ui.screens.HomeScreen
+import com.cinefin.tv.ui.screens.LoginScreen
+import com.cinefin.tv.ui.screens.PersonDetailScreen
+import com.cinefin.tv.ui.screens.PlayerScreen
+import com.cinefin.tv.ui.screens.RandomPickerOverlay
+import com.cinefin.tv.ui.screens.ScreensaverOverlay
+import com.cinefin.tv.ui.screens.SearchScreen
+import com.cinefin.tv.ui.screens.SettingsScreen
+import com.cinefin.tv.ui.screens.YearSummaryScreen
+import com.cinefin.tv.ui.theme.CinefinColors
+import com.cinefin.tv.ui.theme.CinefinTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+
+    private val lastInteractionMs = mutableLongStateOf(SystemClock.elapsedRealtime())
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        lastInteractionMs.longValue = SystemClock.elapsedRealtime()
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        lastInteractionMs.longValue = SystemClock.elapsedRealtime()
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+
+        val repository = (application as CinefinApp).repository
+
+        setContent {
+            CinefinTheme {
+                CinefinRoot(
+                    repository = repository,
+                    lastInteractionMs = lastInteractionMs.longValue,
+                    onUserActivity = { lastInteractionMs.longValue = SystemClock.elapsedRealtime() }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CinefinRoot(
+    repository: com.cinefin.tv.data.api.JellyfinRepository,
+    lastInteractionMs: Long,
+    onUserActivity: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val session by repository.sessionFlow.collectAsState()
+    val navigator = remember { CinefinNavigator(AppDestination.Main(TopTab.HOME)) }
+    var showScreensaver by remember { mutableStateOf(false) }
+    var showRandomPicker by remember { mutableStateOf(false) }
+    var pendingRemoteQuery by remember { mutableStateOf("") }
+
+    // Tiny embedded HTTP server for QR mobile remote search
+    val remoteServer = remember {
+        RemoteSearchServer(
+            onSearchQuery = { q ->
+                scope.launch {
+                    showScreensaver = false
+                    showRandomPicker = false
+                    pendingRemoteQuery = q
+                    navigator.selectTab(TopTab.SEARCH)
+                    onUserActivity()
+                }
+            },
+            onCommand = { cmd ->
+                scope.launch {
+                    showRandomPicker = false
+                    when (cmd) {
+                        "home" -> {
+                            showScreensaver = false
+                            navigator.selectTab(TopTab.HOME)
+                        }
+                        "collections" -> {
+                            showScreensaver = false
+                            navigator.selectTab(TopTab.COLLECTIONS)
+                        }
+                        "catalog" -> {
+                            showScreensaver = false
+                            navigator.selectTab(TopTab.CATALOG)
+                        }
+                        "screensaver" -> showScreensaver = true
+                    }
+                    onUserActivity()
+                }
+            }
+        )
+    }
+
+    DisposableEffect(session.isAuthenticated) {
+        if (session.isAuthenticated) remoteServer.start()
+        onDispose { remoteServer.stop() }
+    }
+
+    if (!session.isAuthenticated) {
+        LoginScreen(
+            repository = repository,
+            onLoginSuccess = { navigator.selectTab(TopTab.HOME) }
+        )
+        return
+    }
+
+    val current = navigator.current
+    val showRail = current is AppDestination.Main
+
+    // Automatic inactivity screensaver (paused during playback)
+    LaunchedEffect(lastInteractionMs, session.screensaverMinutes, current, showScreensaver, showRandomPicker) {
+        val mins = session.screensaverMinutes
+        if (mins <= 0 || current is AppDestination.Player || showScreensaver || showRandomPicker) return@LaunchedEffect
+        val timeoutMs = mins * 60_000L
+        while (true) {
+            val idle = SystemClock.elapsedRealtime() - lastInteractionMs
+            if (idle >= timeoutMs) {
+                showScreensaver = true
+                break
+            }
+            delay(5_000L)
+        }
+    }
+
+    BackHandler(enabled = !showScreensaver && !showRandomPicker && navigator.backStack.size > 1 && current !is AppDestination.Player) {
+        navigator.pop()
+    }
+
+    fun openItem(item: BaseItemDto) {
+        if (item.isCollection) {
+            navigator.navigate(AppDestination.CollectionDetail(item.id, item.name))
+        } else {
+            navigator.navigate(AppDestination.Detail(item.id))
+        }
+    }
+
+    fun playItem(
+        item: BaseItemDto,
+        startMs: Long = item.resumePositionMs,
+        audioMode: AudioMode = AudioMode.DEFAULT,
+        mediaSourceId: String? = null
+    ) {
+        // Optional external VLC playback
+        if (session.useExternalVlc) {
+            scope.launch {
+                val planRes = repository.buildPlaybackPlan(
+                    itemId = item.id,
+                    startPositionTicks = startMs.coerceAtLeast(0L) * 10_000L,
+                    forceTranscode = false,
+                    preferredMediaSourceId = mediaSourceId
+                )
+                planRes.onSuccess { plan ->
+                    val uri = Uri.parse(plan.streamUrl)
+                    val vlcIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "video/*")
+                        setPackage("org.videolan.vlc")
+                        putExtra("title", item.displayTitle)
+                        putExtra("position", startMs.coerceAtLeast(0L))
+                        if (audioMode == AudioMode.WITH_SPANISH_SUBS) {
+                            plan.externalSubtitles.firstOrNull()?.let { ext ->
+                                putExtra("subtitles_location", Uri.parse(ext.url))
+                            }
+                        }
+                    }
+                    try {
+                        context.startActivity(vlcIntent)
+                    } catch (_: ActivityNotFoundException) {
+                        val fallback = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "video/*")
+                            putExtra("title", item.displayTitle)
+                        }
+                        runCatching { context.startActivity(fallback) }
+                            .onFailure {
+                                Toast.makeText(context, "VLC no está instalado en este dispositivo", Toast.LENGTH_SHORT).show()
+                            }
+                    }
+                }.onFailure {
+                    Toast.makeText(context, "No se pudo abrir en VLC: ${it.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
+
+        val subtitle = buildList {
+            if (item.isEpisode && !item.seriesName.isNullOrBlank()) add(item.name)
+            item.productionYear?.let { add(it.toString()) }
+            item.directors.firstOrNull()?.name?.let { add(it) }
+        }.joinToString(" · ").ifBlank { null }
+
+        navigator.navigate(
+            AppDestination.Player(
+                itemId = item.id,
+                title = item.displayTitle,
+                subtitle = subtitle,
+                startPositionMs = startMs.coerceAtLeast(0L),
+                seriesId = item.seriesId,
+                audioMode = audioMode,
+                mediaSourceId = mediaSourceId
+            )
+        )
+    }
+
+    if (current is AppDestination.Player) {
+        PlayerScreen(
+            itemId = current.itemId,
+            title = current.title,
+            subtitle = current.subtitle,
+            startPositionMs = current.startPositionMs,
+            seriesId = current.seriesId,
+            audioMode = current.audioMode,
+            preferredMediaSourceId = current.mediaSourceId,
+            repository = repository,
+            onExit = { navigator.pop() },
+            onPlayNextEpisode = { nextEp ->
+                navigator.replaceTop(
+                    AppDestination.Player(
+                        itemId = nextEp.id,
+                        title = nextEp.displayTitle,
+                        subtitle = nextEp.name,
+                        startPositionMs = 0L,
+                        seriesId = nextEp.seriesId ?: current.seriesId,
+                        audioMode = current.audioMode
+                    )
+                )
+            }
+        )
+        return
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(CinefinColors.Background)
+        ) {
+            if (showRail) {
+                val activeTab = (current as? AppDestination.Main)?.tab ?: TopTab.HOME
+                CinefinSidebarRail(
+                    selectedTab = activeTab,
+                    onSelectTab = { navigator.selectTab(it) }
+                )
+            }
+
+            Box(modifier = Modifier.weight(1f)) {
+                when (current) {
+                    is AppDestination.Main -> when (current.tab) {
+                        TopTab.HOME -> HomeScreen(
+                            repository = repository,
+                            onOpenItem = ::openItem,
+                            onPlayItem = { playItem(it) },
+                            onOpenCollection = { col ->
+                                navigator.navigate(AppDestination.CollectionDetail(col.id, col.name))
+                            },
+                            onSeeAllCollections = { navigator.selectTab(TopTab.COLLECTIONS) },
+                            onSeeAllCatalog = { navigator.selectTab(TopTab.CATALOG) },
+                            onOpenRandomPicker = { showRandomPicker = true }
+                        )
+                        TopTab.COLLECTIONS -> CollectionsScreen(
+                            repository = repository,
+                            onOpenCollection = { col ->
+                                navigator.navigate(AppDestination.CollectionDetail(col.id, col.name))
+                            }
+                        )
+                        TopTab.CATALOG -> CatalogScreen(
+                            repository = repository,
+                            onOpenItem = ::openItem,
+                            onOpenPerson = { id, name ->
+                                navigator.navigate(AppDestination.PersonDetail(id, name))
+                            },
+                            onOpenRandomPicker = { showRandomPicker = true }
+                        )
+                        TopTab.SEARCH -> SearchScreen(
+                            repository = repository,
+                            remoteQuery = pendingRemoteQuery,
+                            remoteUrl = remoteServer.url,
+                            onConsumeRemoteQuery = { pendingRemoteQuery = "" },
+                            onOpenItem = ::openItem,
+                            onOpenCollection = { col ->
+                                navigator.navigate(AppDestination.CollectionDetail(col.id, col.name))
+                            },
+                            onOpenPerson = { id, name ->
+                                navigator.navigate(AppDestination.PersonDetail(id, name))
+                            }
+                        )
+                        TopTab.HISTORY -> HistoryScreen(
+                            repository = repository,
+                            onOpenItem = ::openItem,
+                            onOpenYearSummary = { navigator.navigate(AppDestination.YearSummary) }
+                        )
+                        TopTab.SETTINGS -> SettingsScreen(
+                            repository = repository,
+                            onLoggedOut = { navigator.selectTab(TopTab.HOME) },
+                            onStartScreensaver = { showScreensaver = true },
+                            onOpenYearSummary = { navigator.navigate(AppDestination.YearSummary) }
+                        )
+                    }
+
+                    is AppDestination.Detail -> DetailScreen(
+                        itemId = current.itemId,
+                        repository = repository,
+                        onBack = { navigator.pop() },
+                        onPlay = { dto, startMs, mode, sourceId -> playItem(dto, startMs, mode, sourceId) },
+                        onOpenItem = ::openItem,
+                        onOpenCollection = { col ->
+                            navigator.navigate(AppDestination.CollectionDetail(col.id, col.name))
+                        },
+                        onOpenPerson = { id, name ->
+                            navigator.navigate(AppDestination.PersonDetail(id, name))
+                        }
+                    )
+
+                    is AppDestination.CollectionDetail -> CollectionDetailScreen(
+                        collectionId = current.collectionId,
+                        initialTitle = current.title,
+                        repository = repository,
+                        onBack = { navigator.pop() },
+                        onOpenItem = ::openItem
+                    )
+
+                    is AppDestination.PersonDetail -> PersonDetailScreen(
+                        personId = current.personId,
+                        personName = current.name,
+                        repository = repository,
+                        onBack = { navigator.pop() },
+                        onOpenItem = ::openItem
+                    )
+
+                    AppDestination.YearSummary -> YearSummaryScreen(
+                        repository = repository,
+                        onBack = { navigator.pop() },
+                        onOpenPerson = { id, name ->
+                            navigator.navigate(AppDestination.PersonDetail(id, name))
+                        }
+                    )
+
+                    is AppDestination.Player -> Unit
+                }
+            }
+        }
+
+        if (showRandomPicker) {
+            RandomPickerOverlay(
+                repository = repository,
+                onDismiss = { showRandomPicker = false },
+                onOpenItem = { movie ->
+                    showRandomPicker = false
+                    openItem(movie)
+                },
+                onPlayItem = { movie, mode ->
+                    showRandomPicker = false
+                    playItem(movie, 0L, mode)
+                }
+            )
+        }
+
+        if (showScreensaver) {
+            ScreensaverOverlay(
+                repository = repository,
+                onDismiss = {
+                    showScreensaver = false
+                    onUserActivity()
+                },
+                onOpenItem = { item ->
+                    showScreensaver = false
+                    onUserActivity()
+                    openItem(item)
+                }
+            )
+        }
+    }
+}

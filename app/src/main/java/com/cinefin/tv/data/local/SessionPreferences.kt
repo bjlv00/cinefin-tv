@@ -1,0 +1,273 @@
+package com.cinefin.tv.data.local
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+data class SavedProfile(
+    val serverUrl: String,
+    val accessToken: String,
+    val userId: String,
+    val username: String,
+    val serverName: String
+)
+
+data class SessionState(
+    val serverUrl: String = "",
+    val accessToken: String = "",
+    val userId: String = "",
+    val username: String = "",
+    val serverName: String = "",
+    val deviceId: String = "",
+    val savedProfiles: List<SavedProfile> = emptyList(),
+    val watchlistIds: Set<String> = emptySet(),
+    // Player & Streaming
+    val preferDirectPlay: Boolean = true,
+    val maxBitrateMbps: Int = 40,
+    val useExternalVlc: Boolean = false,
+    val skipBackSeconds: Int = 15,
+    val skipForwardSeconds: Int = 30,
+    val aspectMode: String = "fit", // fit, fill, zoom
+    val hudTimeoutSeconds: Int = 5,
+    // Audio
+    val preferredAudioLang: String = "spa",
+    val audioChannels: String = "auto", // auto, stereo, surround
+    val audioPassthrough: Boolean = false,
+    val audioNightMode: Boolean = false,
+    // Subtitles
+    val subtitleMode: String = "smart", // smart, always, forced, off
+    val preferredSubtitleLang: String = "spa",
+    val subtitleSizeSp: Float = 22f,
+    val subtitleStyle: String = "shadow", // shadow, box, yellow
+    // UI & Screensaver
+    val screensaverMinutes: Int = 5,
+    val showRatingsOnCards: Boolean = true
+) {
+    val isAuthenticated: Boolean
+        get() = serverUrl.isNotBlank() && accessToken.isNotBlank() && userId.isNotBlank()
+}
+
+class SessionPreferences(context: Context) {
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _state = MutableStateFlow(readState())
+    val state: StateFlow<SessionState> = _state.asStateFlow()
+
+    val current: SessionState get() = _state.value
+
+    private fun readProfiles(): List<SavedProfile> {
+        val raw = prefs.getString(KEY_SAVED_PROFILES, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+                val uid = obj.optString("userId")
+                val token = obj.optString("accessToken")
+                val url = obj.optString("serverUrl")
+                if (uid.isBlank() || token.isBlank() || url.isBlank()) null
+                else SavedProfile(
+                    serverUrl = url,
+                    accessToken = token,
+                    userId = uid,
+                    username = obj.optString("username"),
+                    serverName = obj.optString("serverName")
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun writeProfiles(profiles: List<SavedProfile>) {
+        val arr = JSONArray()
+        profiles.forEach { p ->
+            arr.put(
+                JSONObject().apply {
+                    put("serverUrl", p.serverUrl)
+                    put("accessToken", p.accessToken)
+                    put("userId", p.userId)
+                    put("username", p.username)
+                    put("serverName", p.serverName)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_SAVED_PROFILES, arr.toString()).apply()
+    }
+
+    private fun readState(): SessionState {
+        var devId = prefs.getString(KEY_DEVICE_ID, null)
+        if (devId.isNullOrBlank()) {
+            devId = UUID.randomUUID().toString()
+            prefs.edit().putString(KEY_DEVICE_ID, devId).apply()
+        }
+        return SessionState(
+            serverUrl = prefs.getString(KEY_SERVER_URL, "") ?: "",
+            accessToken = prefs.getString(KEY_ACCESS_TOKEN, "") ?: "",
+            userId = prefs.getString(KEY_USER_ID, "") ?: "",
+            username = prefs.getString(KEY_USERNAME, "") ?: "",
+            serverName = prefs.getString(KEY_SERVER_NAME, "") ?: "",
+            deviceId = devId,
+            savedProfiles = readProfiles(),
+            watchlistIds = prefs.getStringSet(KEY_WATCHLIST_IDS, emptySet())?.toSet() ?: emptySet(),
+            preferDirectPlay = prefs.getBoolean(KEY_PREFER_DIRECT_PLAY, true),
+            maxBitrateMbps = prefs.getInt(KEY_MAX_BITRATE_MBPS, 40),
+            useExternalVlc = prefs.getBoolean(KEY_USE_EXTERNAL_VLC, false),
+            skipBackSeconds = prefs.getInt(KEY_SKIP_BACK_SEC, 15),
+            skipForwardSeconds = prefs.getInt(KEY_SKIP_FWD_SEC, 30),
+            aspectMode = prefs.getString(KEY_ASPECT_MODE, "fit") ?: "fit",
+            hudTimeoutSeconds = prefs.getInt(KEY_HUD_TIMEOUT_SEC, 5),
+            preferredAudioLang = prefs.getString(KEY_PREF_AUDIO_LANG, "spa") ?: "spa",
+            audioChannels = prefs.getString(KEY_AUDIO_CHANNELS, "auto") ?: "auto",
+            audioPassthrough = prefs.getBoolean(KEY_AUDIO_PASSTHROUGH, false),
+            audioNightMode = prefs.getBoolean(KEY_AUDIO_NIGHT_MODE, false),
+            subtitleMode = prefs.getString(KEY_SUB_MODE, "smart") ?: "smart",
+            preferredSubtitleLang = prefs.getString(KEY_PREF_SUB_LANG, "spa") ?: "spa",
+            subtitleSizeSp = prefs.getFloat(KEY_SUBTITLE_SIZE_SP, 22f),
+            subtitleStyle = prefs.getString(KEY_SUB_STYLE, "shadow") ?: "shadow",
+            screensaverMinutes = prefs.getInt(KEY_SCREENSAVER_MINUTES, 5),
+            showRatingsOnCards = prefs.getBoolean(KEY_SHOW_RATINGS_CARDS, true)
+        )
+    }
+
+    fun saveSession(
+        serverUrl: String,
+        accessToken: String,
+        userId: String,
+        username: String,
+        serverName: String
+    ) {
+        val profile = SavedProfile(serverUrl, accessToken, userId, username, serverName)
+        val updated = (readProfiles().filterNot { it.userId == userId && it.serverUrl == serverUrl } + profile)
+        writeProfiles(updated)
+        prefs.edit()
+            .putString(KEY_SERVER_URL, serverUrl)
+            .putString(KEY_ACCESS_TOKEN, accessToken)
+            .putString(KEY_USER_ID, userId)
+            .putString(KEY_USERNAME, username)
+            .putString(KEY_SERVER_NAME, serverName)
+            .apply()
+        _state.value = readState()
+    }
+
+    fun switchProfile(profile: SavedProfile) {
+        prefs.edit()
+            .putString(KEY_SERVER_URL, profile.serverUrl)
+            .putString(KEY_ACCESS_TOKEN, profile.accessToken)
+            .putString(KEY_USER_ID, profile.userId)
+            .putString(KEY_USERNAME, profile.username)
+            .putString(KEY_SERVER_NAME, profile.serverName)
+            .apply()
+        _state.value = readState()
+    }
+
+    fun toggleWatchlist(itemId: String): Boolean {
+        val currentSet = prefs.getStringSet(KEY_WATCHLIST_IDS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        val added = if (currentSet.contains(itemId)) {
+            currentSet.remove(itemId)
+            false
+        } else {
+            currentSet.add(itemId)
+            true
+        }
+        prefs.edit().putStringSet(KEY_WATCHLIST_IDS, currentSet).apply()
+        _state.value = readState()
+        return added
+    }
+
+    fun saveLastServerUrl(serverUrl: String) {
+        prefs.edit().putString(KEY_SERVER_URL, serverUrl).apply()
+        _state.value = readState()
+    }
+
+    fun updatePlayerSettings(
+        preferDirectPlay: Boolean = current.preferDirectPlay,
+        maxBitrateMbps: Int = current.maxBitrateMbps,
+        useExternalVlc: Boolean = current.useExternalVlc,
+        skipBackSeconds: Int = current.skipBackSeconds,
+        skipForwardSeconds: Int = current.skipForwardSeconds,
+        aspectMode: String = current.aspectMode,
+        hudTimeoutSeconds: Int = current.hudTimeoutSeconds,
+        preferredAudioLang: String = current.preferredAudioLang,
+        audioChannels: String = current.audioChannels,
+        audioPassthrough: Boolean = current.audioPassthrough,
+        audioNightMode: Boolean = current.audioNightMode,
+        subtitleMode: String = current.subtitleMode,
+        preferredSubtitleLang: String = current.preferredSubtitleLang,
+        subtitleSizeSp: Float = current.subtitleSizeSp,
+        subtitleStyle: String = current.subtitleStyle,
+        screensaverMinutes: Int = current.screensaverMinutes,
+        showRatingsOnCards: Boolean = current.showRatingsOnCards
+    ) {
+        prefs.edit()
+            .putBoolean(KEY_PREFER_DIRECT_PLAY, preferDirectPlay)
+            .putInt(KEY_MAX_BITRATE_MBPS, maxBitrateMbps)
+            .putBoolean(KEY_USE_EXTERNAL_VLC, useExternalVlc)
+            .putInt(KEY_SKIP_BACK_SEC, skipBackSeconds)
+            .putInt(KEY_SKIP_FWD_SEC, skipForwardSeconds)
+            .putString(KEY_ASPECT_MODE, aspectMode)
+            .putInt(KEY_HUD_TIMEOUT_SEC, hudTimeoutSeconds)
+            .putString(KEY_PREF_AUDIO_LANG, preferredAudioLang)
+            .putString(KEY_AUDIO_CHANNELS, audioChannels)
+            .putBoolean(KEY_AUDIO_PASSTHROUGH, audioPassthrough)
+            .putBoolean(KEY_AUDIO_NIGHT_MODE, audioNightMode)
+            .putString(KEY_SUB_MODE, subtitleMode)
+            .putString(KEY_PREF_SUB_LANG, preferredSubtitleLang)
+            .putFloat(KEY_SUBTITLE_SIZE_SP, subtitleSizeSp)
+            .putString(KEY_SUB_STYLE, subtitleStyle)
+            .putInt(KEY_SCREENSAVER_MINUTES, screensaverMinutes)
+            .putBoolean(KEY_SHOW_RATINGS_CARDS, showRatingsOnCards)
+            .apply()
+        _state.value = readState()
+    }
+
+    fun clearSession(keepServerUrl: Boolean = true, removeFromSaved: Boolean = false) {
+        val currentUser = current.userId
+        val currentServer = current.serverUrl
+        if (removeFromSaved && currentUser.isNotBlank()) {
+            writeProfiles(readProfiles().filterNot { it.userId == currentUser && it.serverUrl == currentServer })
+        }
+        val editor = prefs.edit()
+            .remove(KEY_ACCESS_TOKEN)
+            .remove(KEY_USER_ID)
+            .remove(KEY_USERNAME)
+            .remove(KEY_SERVER_NAME)
+        if (!keepServerUrl) {
+            editor.remove(KEY_SERVER_URL)
+        }
+        editor.apply()
+        _state.value = readState()
+    }
+
+    companion object {
+        private const val PREFS_NAME = "cinefin_session_prefs"
+        private const val KEY_SERVER_URL = "server_url"
+        private const val KEY_ACCESS_TOKEN = "access_token"
+        private const val KEY_USER_ID = "user_id"
+        private const val KEY_USERNAME = "username"
+        private const val KEY_SERVER_NAME = "server_name"
+        private const val KEY_DEVICE_ID = "device_id"
+        private const val KEY_SAVED_PROFILES = "saved_profiles"
+        private const val KEY_WATCHLIST_IDS = "watchlist_ids"
+        private const val KEY_PREFER_DIRECT_PLAY = "prefer_direct_play"
+        private const val KEY_MAX_BITRATE_MBPS = "max_bitrate_mbps"
+        private const val KEY_USE_EXTERNAL_VLC = "use_external_vlc"
+        private const val KEY_SKIP_BACK_SEC = "skip_back_sec"
+        private const val KEY_SKIP_FWD_SEC = "skip_fwd_sec"
+        private const val KEY_ASPECT_MODE = "aspect_mode"
+        private const val KEY_HUD_TIMEOUT_SEC = "hud_timeout_sec"
+        private const val KEY_PREF_AUDIO_LANG = "pref_audio_lang"
+        private const val KEY_AUDIO_CHANNELS = "audio_channels"
+        private const val KEY_AUDIO_PASSTHROUGH = "audio_passthrough"
+        private const val KEY_AUDIO_NIGHT_MODE = "audio_night_mode"
+        private const val KEY_SUB_MODE = "sub_mode"
+        private const val KEY_PREF_SUB_LANG = "pref_sub_lang"
+        private const val KEY_SUBTITLE_SIZE_SP = "subtitle_size_sp"
+        private const val KEY_SUB_STYLE = "sub_style"
+        private const val KEY_SCREENSAVER_MINUTES = "screensaver_minutes"
+        private const val KEY_SHOW_RATINGS_CARDS = "show_ratings_cards"
+    }
+}

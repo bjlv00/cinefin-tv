@@ -1,0 +1,614 @@
+package com.cinefin.tv.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items as lazyRowItems
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import coil.annotation.ExperimentalCoilApi
+import coil.imageLoader
+import com.cinefin.tv.data.api.JellyfinRepository
+import com.cinefin.tv.data.model.BaseItemDto
+import com.cinefin.tv.ui.components.CinefinButton
+import com.cinefin.tv.ui.components.CinefinErrorView
+import com.cinefin.tv.ui.components.CinefinFilterChip
+import com.cinefin.tv.ui.components.CinefinLoadingView
+import com.cinefin.tv.ui.components.CinefinPosterCard
+import com.cinefin.tv.ui.components.CinefinSectionHeader
+import com.cinefin.tv.ui.theme.CinefinColors
+import kotlinx.coroutines.launch
+
+@Composable
+fun PersonDetailScreen(
+    personId: String,
+    personName: String,
+    repository: JellyfinRepository,
+    onBack: () -> Unit,
+    onOpenItem: (BaseItemDto) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var items by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
+    var roleFilter by remember { mutableStateOf("ALL") } // ALL, DIRECTOR, WRITER, ACTOR
+    var isLoading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun load() {
+        isLoading = true
+        error = null
+        scope.launch {
+            repository.getItemsByPerson(personId)
+                .onSuccess { items = it }
+                .onFailure { error = it.message ?: "No se pudo cargar la filmografía" }
+            isLoading = false
+        }
+    }
+
+    LaunchedEffect(personId) { load() }
+
+    val asDirector = remember(items, personId) {
+        items.filter { m -> m.people.any { it.id == personId && it.type.equals("Director", true) } }
+    }
+    val asWriter = remember(items, personId) {
+        items.filter { m -> m.people.any { it.id == personId && it.type.equals("Writer", true) } }
+    }
+    val asActor = remember(items, personId) {
+        items.filter { m -> m.people.any { it.id == personId && it.type.equals("Actor", true) } }
+    }
+
+    val displayed = when (roleFilter) {
+        "DIRECTOR" -> asDirector
+        "WRITER" -> asWriter
+        "ACTOR" -> asActor
+        else -> items
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CinefinColors.Background)
+            .padding(top = 28.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 42.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            CinefinButton(
+                text = "Volver",
+                icon = Icons.Rounded.ArrowBack,
+                primary = false,
+                onClick = onBack
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "FILMOGRAFÍA · ${displayed.size} TÍTULOS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CinefinColors.Accent
+                )
+                Text(
+                    text = personName,
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = CinefinColors.TextPrimary
+                )
+            }
+        }
+
+        // Role grouping chips (Plex-style person hub)
+        if (asDirector.isNotEmpty() || asWriter.isNotEmpty() || asActor.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 42.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item {
+                    CinefinFilterChip(
+                        label = "Todo (${items.size})",
+                        selected = roleFilter == "ALL",
+                        onClick = { roleFilter = "ALL" }
+                    )
+                }
+                if (asDirector.isNotEmpty()) {
+                    item {
+                        CinefinFilterChip(
+                            label = "Como director (${asDirector.size})",
+                            selected = roleFilter == "DIRECTOR",
+                            onClick = { roleFilter = "DIRECTOR" }
+                        )
+                    }
+                }
+                if (asWriter.isNotEmpty()) {
+                    item {
+                        CinefinFilterChip(
+                            label = "Como guionista (${asWriter.size})",
+                            selected = roleFilter == "WRITER",
+                            onClick = { roleFilter = "WRITER" }
+                        )
+                    }
+                }
+                if (asActor.isNotEmpty()) {
+                    item {
+                        CinefinFilterChip(
+                            label = "Como intérprete (${asActor.size})",
+                            selected = roleFilter == "ACTOR",
+                            onClick = { roleFilter = "ACTOR" }
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        when {
+            isLoading && items.isEmpty() -> CinefinLoadingView("Buscando filmografía de $personName…")
+            error != null && items.isEmpty() -> CinefinErrorView(error ?: "Error", onRetry = { load() })
+            displayed.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "No hay títulos disponibles para $personName en este rol",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = CinefinColors.TextMuted
+                )
+            }
+            else -> LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 148.dp),
+                contentPadding = PaddingValues(horizontal = 42.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(displayed, key = { it.id }) { film ->
+                    CinefinPosterCard(
+                        item = film,
+                        imageUrl = repository.primaryImageUrl(film, maxWidth = 380),
+                        width = 152.dp,
+                        onClick = { onOpenItem(film) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalCoilApi::class)
+@Composable
+fun SettingsScreen(
+    repository: JellyfinRepository,
+    onLoggedOut: () -> Unit,
+    onStartScreensaver: () -> Unit,
+    onOpenYearSummary: () -> Unit
+) {
+    val context = LocalContext.current
+    val session by repository.sessionFlow.collectAsState()
+    var cacheCleared by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CinefinColors.Background)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 42.dp, vertical = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        CinefinSectionHeader(
+            title = "Ajustes",
+            eyebrow = "AUDIO · SUBTÍTULOS · REPRODUCCIÓN · SERVIDOR"
+        )
+
+        // 1. Account & Server
+        SettingsCard(eyebrow = "CUENTA Y SERVIDOR") {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(Icons.Rounded.Storage, contentDescription = null, tint = CinefinColors.Accent)
+                Column {
+                    Text(
+                        text = session.serverName.ifBlank { "Jellyfin Server" },
+                        style = MaterialTheme.typography.titleLarge,
+                        color = CinefinColors.TextPrimary
+                    )
+                    Text(
+                        text = session.serverUrl,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = CinefinColors.TextSecondary
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(Icons.Rounded.Person, contentDescription = null, tint = CinefinColors.TextMuted)
+                Text(
+                    text = "Usuario activo: ${session.username}",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = CinefinColors.TextPrimary
+                )
+            }
+            if (session.savedProfiles.size > 1) {
+                SettingRow("Cambiar perfil (Plex Home)") {
+                    session.savedProfiles.forEach { profile ->
+                        val isActive = profile.userId == session.userId && profile.serverUrl == session.serverUrl
+                        CinefinFilterChip(
+                            label = if (isActive) "${profile.username} (activo)" else profile.username,
+                            selected = isActive,
+                            onClick = {
+                                if (!isActive) {
+                                    repository.switchProfile(profile)
+                                    onLoggedOut()
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CinefinButton(
+                    text = "Añadir otro usuario",
+                    icon = Icons.Rounded.Person,
+                    primary = false,
+                    onClick = {
+                        repository.logout(keepServerUrl = true, removeFromSaved = false)
+                        onLoggedOut()
+                    }
+                )
+                CinefinButton(
+                    text = "Cerrar sesión",
+                    icon = Icons.Rounded.Logout,
+                    primary = false,
+                    onClick = {
+                        repository.logout(keepServerUrl = true, removeFromSaved = true)
+                        onLoggedOut()
+                    }
+                )
+            }
+        }
+
+        // 2. Audio (Jellyfin Android TV & Moonfin inspired)
+        SettingsCard(eyebrow = "AUDIO") {
+            SettingRow("Idioma de audio preferido (botón Reproducir)") {
+                listOf(
+                    "Español" to "spa",
+                    "Original (V.O.)" to "orig",
+                    "Inglés" to "eng",
+                    "Francés" to "fra",
+                    "Italiano" to "ita",
+                    "Japonés" to "jpn"
+                ).forEach { (label, code) ->
+                    CinefinFilterChip(
+                        label = label,
+                        selected = session.preferredAudioLang == code,
+                        onClick = { repository.prefs.updatePlayerSettings(preferredAudioLang = code) }
+                    )
+                }
+            }
+
+            SettingRow("Mezcla de canales") {
+                listOf(
+                    "Automático" to "auto",
+                    "Estéreo 2.0 (TV)" to "stereo",
+                    "Surround 5.1 / 7.1" to "surround"
+                ).forEach { (label, mode) ->
+                    CinefinFilterChip(
+                        label = label,
+                        selected = session.audioChannels == mode,
+                        onClick = { repository.prefs.updatePlayerSettings(audioChannels = mode) }
+                    )
+                }
+            }
+
+            SettingRow("Audio Passthrough (HDMI / barra de sonido / AV)") {
+                CinefinFilterChip(
+                    label = "Activado (AC3 / DTS / TrueHD)",
+                    selected = session.audioPassthrough,
+                    onClick = { repository.prefs.updatePlayerSettings(audioPassthrough = true) }
+                )
+                CinefinFilterChip(
+                    label = "Desactivado (decodificar en TV)",
+                    selected = !session.audioPassthrough,
+                    onClick = { repository.prefs.updatePlayerSettings(audioPassthrough = false) }
+                )
+            }
+
+            SettingRow("Modo noche de audio (realce de diálogos)") {
+                CinefinFilterChip(
+                    label = "Activado (+4,5 dB voz)",
+                    selected = session.audioNightMode,
+                    onClick = { repository.prefs.updatePlayerSettings(audioNightMode = true) }
+                )
+                CinefinFilterChip(
+                    label = "Normal",
+                    selected = !session.audioNightMode,
+                    onClick = { repository.prefs.updatePlayerSettings(audioNightMode = false) }
+                )
+            }
+        }
+
+        // 3. Subtitles
+        SettingsCard(eyebrow = "SUBTÍTULOS") {
+            SettingRow("Modo automático de subtítulos") {
+                listOf(
+                    "Inteligente (solo V.O.)" to "smart",
+                    "Siempre activados" to "always",
+                    "Solo forzados" to "forced",
+                    "Desactivados" to "off"
+                ).forEach { (label, mode) ->
+                    CinefinFilterChip(
+                        label = label,
+                        selected = session.subtitleMode == mode,
+                        onClick = { repository.prefs.updatePlayerSettings(subtitleMode = mode) }
+                    )
+                }
+            }
+
+            SettingRow("Idioma de subtítulos preferido") {
+                listOf(
+                    "Español" to "spa",
+                    "Inglés" to "eng",
+                    "Francés" to "fra",
+                    "Italiano" to "ita"
+                ).forEach { (label, code) ->
+                    CinefinFilterChip(
+                        label = label,
+                        selected = session.preferredSubtitleLang == code,
+                        onClick = { repository.prefs.updatePlayerSettings(preferredSubtitleLang = code) }
+                    )
+                }
+            }
+
+            SettingRow("Tamaño de subtítulos") {
+                listOf(
+                    "Pequeño" to 18f,
+                    "Normal" to 22f,
+                    "Grande" to 26f,
+                    "Muy grande" to 31f
+                ).forEach { (label, sp) ->
+                    CinefinFilterChip(
+                        label = label,
+                        selected = session.subtitleSizeSp == sp,
+                        onClick = { repository.prefs.updatePlayerSettings(subtitleSizeSp = sp) }
+                    )
+                }
+            }
+
+            SettingRow("Estilo de subtítulos (pensado para noche)") {
+                listOf(
+                    "Sombra limpia" to "shadow",
+                    "Caja translúcida" to "box",
+                    "Amarillo cine clásico" to "yellow"
+                ).forEach { (label, style) ->
+                    CinefinFilterChip(
+                        label = label,
+                        selected = session.subtitleStyle == style,
+                        onClick = { repository.prefs.updatePlayerSettings(subtitleStyle = style) }
+                    )
+                }
+            }
+        }
+
+        // 4. Playback & Remote
+        SettingsCard(eyebrow = "REPRODUCCIÓN Y MANDO") {
+            SettingRow("Reproductor predeterminado") {
+                CinefinFilterChip(
+                    label = "Cinefin interno (ExoPlayer)",
+                    selected = !session.useExternalVlc,
+                    onClick = { repository.prefs.updatePlayerSettings(useExternalVlc = false) }
+                )
+                CinefinFilterChip(
+                    label = "VLC externo",
+                    selected = session.useExternalVlc,
+                    onClick = { repository.prefs.updatePlayerSettings(useExternalVlc = true) }
+                )
+            }
+
+            SettingRow("Modo de streaming") {
+                CinefinFilterChip(
+                    label = "Direct Play (Recomendado)",
+                    selected = session.preferDirectPlay,
+                    onClick = { repository.prefs.updatePlayerSettings(preferDirectPlay = true) }
+                )
+                CinefinFilterChip(
+                    label = "Transcodificar (HLS)",
+                    selected = !session.preferDirectPlay,
+                    onClick = { repository.prefs.updatePlayerSettings(preferDirectPlay = false) }
+                )
+            }
+
+            SettingRow("Bitrate máximo para transcodificación") {
+                listOf(8, 15, 25, 40, 80).forEach { mbps ->
+                    CinefinFilterChip(
+                        label = "$mbps Mbps",
+                        selected = session.maxBitrateMbps == mbps,
+                        onClick = { repository.prefs.updatePlayerSettings(maxBitrateMbps = mbps) }
+                    )
+                }
+            }
+
+            SettingRow("Salto al retroceder") {
+                listOf(10, 15, 30).forEach { s ->
+                    CinefinFilterChip(
+                        label = "-$s s",
+                        selected = session.skipBackSeconds == s,
+                        onClick = { repository.prefs.updatePlayerSettings(skipBackSeconds = s) }
+                    )
+                }
+            }
+
+            SettingRow("Salto al avanzar") {
+                listOf(15, 30, 60).forEach { s ->
+                    CinefinFilterChip(
+                        label = "+$s s",
+                        selected = session.skipForwardSeconds == s,
+                        onClick = { repository.prefs.updatePlayerSettings(skipForwardSeconds = s) }
+                    )
+                }
+            }
+
+            SettingRow("Relación de aspecto del vídeo") {
+                listOf(
+                    "Ajustar (original)" to "fit",
+                    "Zoom (rellenar)" to "zoom",
+                    "Estirar" to "fill"
+                ).forEach { (label, mode) ->
+                    CinefinFilterChip(
+                        label = label,
+                        selected = session.aspectMode == mode,
+                        onClick = { repository.prefs.updatePlayerSettings(aspectMode = mode) }
+                    )
+                }
+            }
+
+            SettingRow("Tiempo para ocultar controles") {
+                listOf(3, 5, 8, 12).forEach { s ->
+                    CinefinFilterChip(
+                        label = "$s s",
+                        selected = session.hudTimeoutSeconds == s,
+                        onClick = { repository.prefs.updatePlayerSettings(hudTimeoutSeconds = s) }
+                    )
+                }
+            }
+        }
+
+        // 5. Screensaver & Maintenance
+        SettingsCard(eyebrow = "SALVAPANTALLAS Y MANTENIMIENTO") {
+            SettingRow("Activar salvapantallas tras inactividad") {
+                listOf(
+                    "Desactivado" to 0,
+                    "2 min" to 2,
+                    "5 min" to 5,
+                    "10 min" to 10,
+                    "15 min" to 15
+                ).forEach { (label, mins) ->
+                    CinefinFilterChip(
+                        label = label,
+                        selected = session.screensaverMinutes == mins,
+                        onClick = { repository.prefs.updatePlayerSettings(screensaverMinutes = mins) }
+                    )
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CinefinButton(
+                    text = "Activar salvapantallas ahora",
+                    icon = Icons.Rounded.Bedtime,
+                    primary = false,
+                    onClick = onStartScreensaver
+                )
+                CinefinButton(
+                    text = "Ver resumen del año",
+                    icon = Icons.Rounded.BarChart,
+                    primary = false,
+                    onClick = onOpenYearSummary
+                )
+                CinefinButton(
+                    text = if (cacheCleared) "Caché limpiada" else "Limpiar caché de imágenes",
+                    icon = Icons.Rounded.DeleteSweep,
+                    primary = false,
+                    onClick = {
+                        val loader = context.imageLoader
+                        loader.memoryCache?.clear()
+                        loader.diskCache?.clear()
+                        cacheCleared = true
+                    }
+                )
+            }
+
+            Text(
+                text = "Cinefin TV v1.0.0 · Cliente editorial nocturno para Jellyfin",
+                style = MaterialTheme.typography.bodyMedium,
+                color = CinefinColors.TextMuted
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsCard(
+    eyebrow: String,
+    content: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth(0.88f)
+            .background(CinefinColors.Surface, RoundedCornerShape(12.dp))
+            .border(1.dp, CinefinColors.Border, RoundedCornerShape(12.dp))
+            .padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(
+            text = eyebrow,
+            style = MaterialTheme.typography.labelSmall,
+            color = CinefinColors.Accent
+        )
+        content()
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingRow(
+    title: String,
+    chips: @Composable () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = CinefinColors.TextPrimary
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            chips()
+        }
+    }
+}
