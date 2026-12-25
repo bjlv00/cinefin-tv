@@ -46,6 +46,7 @@ import com.cinefin.tv.ui.components.CinefinFilterChip
 import com.cinefin.tv.ui.components.CinefinLoadingView
 import com.cinefin.tv.ui.components.CinefinPosterCard
 import com.cinefin.tv.ui.components.CinefinSectionHeader
+import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.theme.CinefinColors
 import kotlinx.coroutines.launch
 
@@ -61,6 +62,7 @@ fun CollectionsScreen(
     onOpenCollection: (BaseItemDto) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val s = LocalStrings.current
     var collections by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
     var sort by remember { mutableStateOf(CollectionSort.ALPHA) }
     var filterQuery by remember { mutableStateOf("") }
@@ -100,8 +102,8 @@ fun CollectionsScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             CinefinSectionHeader(
-                title = "Colecciones",
-                eyebrow = "${filtered.size} COLECCIONES",
+                title = s.collectionsTitle,
+                eyebrow = if (s.isEnglish) "${filtered.size} COLLECTIONS" else "${filtered.size} COLECCIONES",
                 modifier = Modifier.weight(1f)
             )
             OutlinedTextField(

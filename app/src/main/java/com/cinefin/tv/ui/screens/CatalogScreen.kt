@@ -44,6 +44,7 @@ import com.cinefin.tv.ui.components.CinefinFilterChip
 import com.cinefin.tv.ui.components.CinefinLoadingView
 import com.cinefin.tv.ui.components.CinefinPosterCard
 import com.cinefin.tv.ui.components.CinefinSectionHeader
+import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.theme.CinefinColors
 import kotlinx.coroutines.launch
 
@@ -91,6 +92,7 @@ fun CatalogScreen(
     onOpenRandomPicker: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val s = LocalStrings.current
 
     var libraries by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
     var selectedLibrary by remember { mutableStateOf<BaseItemDto?>(null) }
@@ -226,9 +228,9 @@ fun CatalogScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             CinefinSectionHeader(
-                title = selectedLibrary?.name ?: "Catálogo completo",
+                title = selectedLibrary?.name ?: s.catalogAll,
                 eyebrow = buildString {
-                    append("${displayedItems.size}${if (canLoadMore && !hasLocalFilter) "+" else ""} TÍTULOS")
+                    append("${displayedItems.size}${if (canLoadMore && !hasLocalFilter) "+" else ""} ${if (s.isEnglish) "TITLES" else "TÍTULOS"}")
                     selectedDecade?.let { append(" · ${it.first.uppercase()}") }
                     selectedCountry?.let { append(" · ${it.uppercase()}") }
                     selectedDuration?.let { append(" · ${it.label.uppercase()}") }
@@ -238,14 +240,14 @@ fun CatalogScreen(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CinefinButton(
-                    text = "Aleatoria",
+                    text = s.random,
                     icon = Icons.Rounded.Casino,
                     primary = false,
                     onClick = onOpenRandomPicker
                 )
                 if (activeFilterCount > 0) {
                     CinefinButton(
-                        text = "Limpiar ($activeFilterCount)",
+                        text = "${s.clear} ($activeFilterCount)",
                         icon = Icons.Rounded.Close,
                         primary = false,
                         onClick = {
@@ -258,7 +260,7 @@ fun CatalogScreen(
                     )
                 }
                 CinefinButton(
-                    text = if (showFilters) "Ocultar filtros" else "Filtros",
+                    text = if (showFilters) s.hideFilters else s.filters,
                     icon = Icons.Rounded.FilterList,
                     primary = showFilters || activeFilterCount > 0,
                     onClick = { showFilters = !showFilters }

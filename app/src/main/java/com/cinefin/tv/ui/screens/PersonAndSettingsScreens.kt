@@ -26,7 +26,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Storage
@@ -55,6 +57,7 @@ import com.cinefin.tv.ui.components.CinefinFilterChip
 import com.cinefin.tv.ui.components.CinefinLoadingView
 import com.cinefin.tv.ui.components.CinefinPosterCard
 import com.cinefin.tv.ui.components.CinefinSectionHeader
+import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.theme.CinefinColors
 import kotlinx.coroutines.launch
 
@@ -220,24 +223,42 @@ fun SettingsScreen(
     onOpenYearSummary: () -> Unit
 ) {
     val context = LocalContext.current
+    val s = LocalStrings.current
     val session by repository.sessionFlow.collectAsState()
     var cacheCleared by remember { mutableStateOf(false) }
+    var showLicenseDialog by remember { mutableStateOf(false) }
 
+    Box(modifier = Modifier.fillMaxSize().background(CinefinColors.Background)) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(CinefinColors.Background)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 42.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         CinefinSectionHeader(
-            title = "Ajustes",
-            eyebrow = "AUDIO · SUBTÍTULOS · REPRODUCCIÓN · SERVIDOR"
+            title = s.settingsTitle,
+            eyebrow = s.settingsEyebrow
         )
 
+        // 0. Language switcher (instant live ES/EN switch!)
+        SettingsCard(eyebrow = s.languageSection) {
+            SettingRow(s.languageLabel) {
+                CinefinFilterChip(
+                    label = "Español",
+                    selected = session.appLanguage == "es",
+                    onClick = { repository.prefs.updatePlayerSettings(appLanguage = "es") }
+                )
+                CinefinFilterChip(
+                    label = "English",
+                    selected = session.appLanguage == "en",
+                    onClick = { repository.prefs.updatePlayerSettings(appLanguage = "en") }
+                )
+            }
+        }
+
         // 1. Account & Server
-        SettingsCard(eyebrow = "CUENTA Y SERVIDOR") {
+        SettingsCard(eyebrow = s.accountSection) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -562,11 +583,93 @@ fun SettingsScreen(
             }
 
             Text(
-                text = "Cinefin TV v1.0.0 · Cliente editorial nocturno para Jellyfin",
+                text = "Cinefin TV v1.0.1 · ${if (s.isEnglish) "Open-source nocturnal Jellyfin client" else "Cliente editorial nocturno para Jellyfin"}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = CinefinColors.TextMuted
             )
         }
+
+        // 6. License & Open Source
+        SettingsCard(eyebrow = s.licenseSection) {
+            Text(
+                text = "GNU General Public License v3.0 (GPL-3.0)",
+                style = MaterialTheme.typography.titleMedium,
+                color = CinefinColors.TextPrimary
+            )
+            Text(
+                text = "https://github.com/bjlv00/cinefin-tv",
+                style = MaterialTheme.typography.bodyMedium,
+                color = CinefinColors.TextSecondary
+            )
+            CinefinButton(
+                text = s.viewLicenseButton,
+                icon = Icons.Rounded.Description,
+                primary = false,
+                onClick = { showLicenseDialog = true }
+            )
+        }
+    }
+
+    if (showLicenseDialog) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.88f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth(0.76f)
+                    .background(CinefinColors.Surface, RoundedCornerShape(14.dp))
+                    .border(1.dp, CinefinColors.Border, RoundedCornerShape(14.dp))
+                    .padding(26.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = s.licenseTitle,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = CinefinColors.TextPrimary
+                    )
+                    CinefinButton(
+                        text = s.close,
+                        icon = Icons.Rounded.Close,
+                        primary = true,
+                        onClick = { showLicenseDialog = false }
+                    )
+                }
+                Text(
+                    text = if (s.isEnglish)
+                        "Cinefin TV is free software distributed under the GNU General Public License v3.0 (GPL-3.0). You may copy, redistribute, and modify it under the terms of the GPL-3.0 license.\n\nSource code: https://github.com/bjlv00/cinefin-tv\n\nThis program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE."
+                    else
+                        "Cinefin TV es software libre distribuido bajo la licencia GNU General Public License v3.0 (GPL-3.0). Puedes copiarlo, redistribuirlo y modificarlo bajo los términos de la licencia GPL-3.0.\n\nCódigo fuente: https://github.com/bjlv00/cinefin-tv\n\nEste programa se distribuye con la esperanza de que sea útil, pero SIN NINGUNA GARANTÍA; ni siquiera la garantía implícita de COMERCIABILIDAD o IDONEIDAD PARA UN PROPÓSITO PARTICULAR.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CinefinColors.TextSecondary
+                )
+                Text(
+                    text = if (s.isEnglish) "THIRD-PARTY LIBRARIES (APACHE 2.0)" else "LIBRERÍAS DE TERCEROS (APACHE 2.0)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CinefinColors.Accent
+                )
+                Text(
+                    text = "• Kotlin / kotlinx.serialization / coroutines (JetBrains)\n" +
+                        "• AndroidX / Jetpack Compose / Compose for TV / Media3 ExoPlayer (Google)\n" +
+                        "• OkHttp & Retrofit (Square)\n" +
+                        "• Coil (coil-kt)\n" +
+                        "• ZXing (QR code generator)\n\n" +
+                        if (s.isEnglish) "Cinefin TV is an independent client and is not officially affiliated with Jellyfin."
+                        else "Cinefin TV es un cliente independiente y no está afiliado oficialmente con Jellyfin.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CinefinColors.TextSecondary
+                )
+            }
+        }
+    }
     }
 }
 

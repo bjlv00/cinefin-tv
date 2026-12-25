@@ -45,6 +45,7 @@ import com.cinefin.tv.ui.components.CinefinFilterChip
 import com.cinefin.tv.ui.components.CinefinLoadingView
 import com.cinefin.tv.ui.components.CinefinPosterCard
 import com.cinefin.tv.ui.components.CinefinSectionHeader
+import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.theme.CinefinColors
 import kotlinx.coroutines.launch
 
@@ -55,6 +56,7 @@ fun HistoryScreen(
     onOpenYearSummary: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val s = LocalStrings.current
     var items by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -86,12 +88,12 @@ fun HistoryScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             CinefinSectionHeader(
-                title = "Historial",
-                eyebrow = "${items.size} TÍTULOS VISTOS",
+                title = s.historyTitle,
+                eyebrow = if (s.isEnglish) "${items.size} WATCHED" else "${items.size} TÍTULOS VISTOS",
                 modifier = Modifier.weight(1f)
             )
             CinefinButton(
-                text = "Resumen del año",
+                text = s.yearSummary,
                 icon = Icons.Rounded.BarChart,
                 primary = true,
                 onClick = onOpenYearSummary
@@ -137,6 +139,7 @@ fun YearSummaryScreen(
     onOpenPerson: (String, String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val s = LocalStrings.current
     var summary by remember { mutableStateOf<YearSummaryData?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }

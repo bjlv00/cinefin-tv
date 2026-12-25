@@ -46,7 +46,8 @@ data class SessionState(
     val subtitleStyle: String = "shadow", // shadow, box, yellow
     // UI & Screensaver
     val screensaverMinutes: Int = 5,
-    val showRatingsOnCards: Boolean = true
+    val showRatingsOnCards: Boolean = true,
+    val appLanguage: String = "es" // es, en
 ) {
     val isAuthenticated: Boolean
         get() = serverUrl.isNotBlank() && accessToken.isNotBlank() && userId.isNotBlank()
@@ -129,7 +130,8 @@ class SessionPreferences(context: Context) {
             subtitleSizeSp = prefs.getFloat(KEY_SUBTITLE_SIZE_SP, 22f),
             subtitleStyle = prefs.getString(KEY_SUB_STYLE, "shadow") ?: "shadow",
             screensaverMinutes = prefs.getInt(KEY_SCREENSAVER_MINUTES, 5),
-            showRatingsOnCards = prefs.getBoolean(KEY_SHOW_RATINGS_CARDS, true)
+            showRatingsOnCards = prefs.getBoolean(KEY_SHOW_RATINGS_CARDS, true),
+            appLanguage = prefs.getString(KEY_APP_LANGUAGE, "es") ?: "es"
         )
     }
 
@@ -200,7 +202,8 @@ class SessionPreferences(context: Context) {
         subtitleSizeSp: Float = current.subtitleSizeSp,
         subtitleStyle: String = current.subtitleStyle,
         screensaverMinutes: Int = current.screensaverMinutes,
-        showRatingsOnCards: Boolean = current.showRatingsOnCards
+        showRatingsOnCards: Boolean = current.showRatingsOnCards,
+        appLanguage: String = current.appLanguage
     ) {
         prefs.edit()
             .putBoolean(KEY_PREFER_DIRECT_PLAY, preferDirectPlay)
@@ -220,6 +223,7 @@ class SessionPreferences(context: Context) {
             .putString(KEY_SUB_STYLE, subtitleStyle)
             .putInt(KEY_SCREENSAVER_MINUTES, screensaverMinutes)
             .putBoolean(KEY_SHOW_RATINGS_CARDS, showRatingsOnCards)
+            .putString(KEY_APP_LANGUAGE, appLanguage)
             .apply()
         _state.value = readState()
     }
@@ -269,5 +273,6 @@ class SessionPreferences(context: Context) {
         private const val KEY_SUB_STYLE = "sub_style"
         private const val KEY_SCREENSAVER_MINUTES = "screensaver_minutes"
         private const val KEY_SHOW_RATINGS_CARDS = "show_ratings_cards"
+        private const val KEY_APP_LANGUAGE = "app_language"
     }
 }

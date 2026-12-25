@@ -96,6 +96,7 @@ import com.cinefin.tv.data.model.formatEndsAtTime
 import com.cinefin.tv.ui.components.CinefinButton
 import com.cinefin.tv.ui.components.CinefinFilmReelLoader
 import com.cinefin.tv.ui.components.CinefinFilterChip
+import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.navigation.AudioMode
 import com.cinefin.tv.ui.theme.CinefinColors
 import kotlinx.coroutines.Dispatchers
@@ -161,6 +162,7 @@ fun PlayerScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val s = LocalStrings.current
     val rootFocus = remember { FocusRequester() }
     val playPauseFocus = remember { FocusRequester() }
 
@@ -772,9 +774,9 @@ fun PlayerScreen(
         }
         if (activeSegment != null && errorMessage == null && nextEpisodeCountdown == null) {
             val label = when {
-                activeSegment.type.equals("Intro", true) -> "Saltar intro"
-                activeSegment.type.equals("Recap", true) -> "Saltar resumen"
-                else -> "Saltar créditos"
+                activeSegment.type.equals("Intro", true) -> s.skipIntro
+                activeSegment.type.equals("Recap", true) -> s.skipRecap
+                else -> s.skipCredits
             }
             Box(
                 modifier = Modifier
@@ -858,7 +860,7 @@ fun PlayerScreen(
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     CinefinButton(
-                        text = "Salir",
+                        text = s.exit,
                         icon = Icons.Rounded.ArrowBack,
                         primary = false,
                         onClick = { reportStopAndExit() }
@@ -882,7 +884,7 @@ fun PlayerScreen(
                     }
                     val methodLabel = if (plan?.playMethod == "Transcode") "HLS TRANSCODE" else "DIRECT PLAY"
                     CinefinButton(
-                        text = if (showDiagnostics) "Ocultar info" else "Info",
+                        text = if (showDiagnostics) s.hideInfo else s.info,
                         icon = Icons.Rounded.Info,
                         primary = showDiagnostics,
                         onClick = {
@@ -1330,7 +1332,7 @@ fun PlayerScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         CinefinButton(
-                            text = if (isPlaying) "Pausa" else "Reproducir",
+                            text = if (isPlaying) s.pause else s.play,
                             icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             primary = true,
                             onClick = {
@@ -1376,7 +1378,7 @@ fun PlayerScreen(
 
                         if (!itemInfo?.chapters.isNullOrEmpty()) {
                             CinefinButton(
-                                text = "Capítulos",
+                                text = s.chapters,
                                 icon = Icons.Rounded.List,
                                 primary = panelMode == TrackPanelMode.CHAPTERS,
                                 onClick = {
@@ -1387,9 +1389,9 @@ fun PlayerScreen(
                         }
                         CinefinButton(
                             text = when {
-                                sleepAtEndOfMovie -> "Fin"
+                                sleepAtEndOfMovie -> if (s.isEnglish) "End" else "Fin"
                                 sleepTimerMinutesLeft != null -> "${sleepTimerMinutesLeft}m"
-                                else -> "Dormir"
+                                else -> s.sleepTimer
                             },
                             icon = Icons.Rounded.Bedtime,
                             primary = panelMode == TrackPanelMode.SLEEP || sleepTimerMinutesLeft != null || sleepAtEndOfMovie,
@@ -1399,7 +1401,7 @@ fun PlayerScreen(
                             }
                         )
                         CinefinButton(
-                            text = "Audio",
+                            text = s.audio,
                             icon = Icons.Rounded.VolumeUp,
                             primary = panelMode == TrackPanelMode.AUDIO,
                             onClick = {
@@ -1408,7 +1410,7 @@ fun PlayerScreen(
                             }
                         )
                         CinefinButton(
-                            text = "Subtítulos",
+                            text = s.subtitles,
                             icon = Icons.Rounded.Subtitles,
                             primary = panelMode == TrackPanelMode.SUBTITLES,
                             onClick = {

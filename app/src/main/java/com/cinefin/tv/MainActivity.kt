@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -51,6 +52,8 @@ import com.cinefin.tv.ui.screens.ScreensaverOverlay
 import com.cinefin.tv.ui.screens.SearchScreen
 import com.cinefin.tv.ui.screens.SettingsScreen
 import com.cinefin.tv.ui.screens.YearSummaryScreen
+import com.cinefin.tv.ui.i18n.LocalStrings
+import com.cinefin.tv.ui.i18n.stringsFor
 import com.cinefin.tv.ui.theme.CinefinColors
 import com.cinefin.tv.ui.theme.CinefinTheme
 import kotlinx.coroutines.delay
@@ -107,6 +110,8 @@ private fun CinefinRoot(
     var showRandomPicker by remember { mutableStateOf(false) }
     var pendingRemoteQuery by remember { mutableStateOf("") }
 
+    CompositionLocalProvider(LocalStrings provides stringsFor(session.appLanguage)) {
+
     // Tiny embedded HTTP server for QR mobile remote search
     val remoteServer = remember {
         RemoteSearchServer(
@@ -148,13 +153,13 @@ private fun CinefinRoot(
         onDispose { remoteServer.stop() }
     }
 
-    if (!session.isAuthenticated) {
-        LoginScreen(
-            repository = repository,
-            onLoginSuccess = { navigator.selectTab(TopTab.HOME) }
-        )
-        return
-    }
+        if (!session.isAuthenticated) {
+            LoginScreen(
+                repository = repository,
+                onLoginSuccess = { navigator.selectTab(TopTab.HOME) }
+            )
+            return@CompositionLocalProvider
+        }
 
     val current = navigator.current
     val showRail = current is AppDestination.Main
@@ -276,7 +281,7 @@ private fun CinefinRoot(
                 )
             }
         )
-        return
+        return@CompositionLocalProvider
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -419,5 +424,6 @@ private fun CinefinRoot(
                 }
             )
         }
+    }
     }
 }

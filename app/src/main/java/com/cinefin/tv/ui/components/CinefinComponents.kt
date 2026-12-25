@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.cinefin.tv.data.model.BaseItemDto
+import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.navigation.TopTab
 import com.cinefin.tv.ui.theme.CinefinColors
 
@@ -162,12 +163,13 @@ fun CinefinSidebarRail(
 
         Spacer(Modifier.height(40.dp))
 
+        val s = LocalStrings.current
         val mainTabs = listOf(
-            Triple(TopTab.HOME, "Inicio", Icons.Rounded.Home),
-            Triple(TopTab.COLLECTIONS, "Colecciones", Icons.Rounded.CollectionsBookmark),
-            Triple(TopTab.CATALOG, "Catálogo", Icons.Rounded.Movie),
-            Triple(TopTab.SEARCH, "Buscar", Icons.Rounded.Search),
-            Triple(TopTab.HISTORY, "Historial", Icons.Rounded.History)
+            Triple(TopTab.HOME, s.navHome, Icons.Rounded.Home),
+            Triple(TopTab.COLLECTIONS, s.navCollections, Icons.Rounded.CollectionsBookmark),
+            Triple(TopTab.CATALOG, s.navCatalog, Icons.Rounded.Movie),
+            Triple(TopTab.SEARCH, s.navSearch, Icons.Rounded.Search),
+            Triple(TopTab.HISTORY, s.navHistory, Icons.Rounded.History)
         )
 
         Column(
@@ -190,7 +192,7 @@ fun CinefinSidebarRail(
 
         RailItem(
             icon = Icons.Rounded.Settings,
-            label = "Ajustes",
+            label = s.navSettings,
             selected = selectedTab == TopTab.SETTINGS,
             expanded = railHasFocus,
             onClick = { onSelectTab(TopTab.SETTINGS) }

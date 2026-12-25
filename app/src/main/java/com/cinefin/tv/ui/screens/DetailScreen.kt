@@ -74,6 +74,7 @@ import com.cinefin.tv.ui.components.CinefinLoadingView
 import com.cinefin.tv.ui.components.CinefinPersonCard
 import com.cinefin.tv.ui.components.CinefinPosterCard
 import com.cinefin.tv.ui.components.CinefinSectionHeader
+import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.navigation.AudioMode
 import com.cinefin.tv.ui.theme.CinefinColors
 import kotlinx.coroutines.launch
@@ -91,6 +92,7 @@ fun DetailScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val s = LocalStrings.current
     val session by repository.sessionFlow.collectAsState()
     var item by remember { mutableStateOf<BaseItemDto?>(null) }
     var selectedSourceId by remember { mutableStateOf<String?>(null) }
@@ -212,7 +214,7 @@ fun DetailScreen(
             item(key = "top_back") {
                 Box(modifier = Modifier.padding(horizontal = 42.dp)) {
                     CinefinButton(
-                        text = "Volver",
+                        text = s.back,
                         icon = Icons.Rounded.ArrowBack,
                         primary = false,
                         onClick = onBack
@@ -321,7 +323,7 @@ fun DetailScreen(
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        text = "Termina a las ${formatEndsAtTime(remMins)}",
+                                        text = "${s.endsAt} ${formatEndsAtTime(remMins)}",
                                         style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
                                         color = CinefinColors.TextSecondary
                                     )
@@ -408,7 +410,7 @@ fun DetailScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Dirigida por",
+                                    text = s.directedBy,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = CinefinColors.TextMuted,
                                     modifier = Modifier.align(Alignment.CenterVertically)
@@ -539,21 +541,21 @@ fun DetailScreen(
                                 val resumable = dto.resumePositionMs > 30_000L && !dto.isPlayed
                                 val startPos = if (resumable) dto.resumePositionMs else 0L
                                 CinefinButton(
-                                    text = if (resumable) "En español · ${dto.formattedRemaining ?: ""}".trimEnd(' ', '·')
-                                    else "Reproducir en español",
+                                    text = if (resumable) "${s.continueWatchingLabel} · ${dto.formattedRemaining ?: ""}".trimEnd(' ', '·')
+                                    else s.playSpanish,
                                     icon = Icons.Rounded.PlayArrow,
                                     primary = true,
                                     onClick = { onPlay(dto, startPos, AudioMode.SPANISH_AUDIO, selectedSourceId) }
                                 )
                                 CinefinButton(
-                                    text = "Con subtítulos",
+                                    text = s.playWithSubs,
                                     icon = Icons.Rounded.Subtitles,
                                     primary = false,
                                     onClick = { onPlay(dto, startPos, AudioMode.WITH_SPANISH_SUBS, selectedSourceId) }
                                 )
                                 if (resumable) {
                                     CinefinButton(
-                                        text = "Desde el inicio",
+                                        text = s.fromStart,
                                         icon = Icons.Rounded.Replay,
                                         primary = false,
                                         onClick = { onPlay(dto, 0L, AudioMode.DEFAULT, selectedSourceId) }
@@ -563,7 +565,7 @@ fun DetailScreen(
 
                             // In-app Trailer player (resolves direct Jellyfin trailer or searches YouTube)
                             CinefinButton(
-                                text = "Tráiler",
+                                text = s.trailer,
                                 icon = Icons.Rounded.SmartDisplay,
                                 primary = false,
                                 onClick = { showTrailer = true }
@@ -571,14 +573,14 @@ fun DetailScreen(
 
                             val inWatchlist = dto.id in session.watchlistIds
                             CinefinButton(
-                                text = if (inWatchlist) "En mi lista" else "Ver más tarde",
+                                text = if (inWatchlist) s.inWatchlist else s.watchLater,
                                 icon = if (inWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                                 primary = false,
                                 onClick = { repository.prefs.toggleWatchlist(dto.id) }
                             )
 
                             CinefinButton(
-                                text = if (dto.isFavorite) "En favoritos" else "Favorito",
+                                text = if (dto.isFavorite) s.inFavorites else s.favorite,
                                 icon = if (dto.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 primary = false,
                                 onClick = {
@@ -594,7 +596,7 @@ fun DetailScreen(
                             )
 
                             CinefinButton(
-                                text = if (dto.isPlayed) "Vista" else "Marcar vista",
+                                text = if (dto.isPlayed) s.watched else s.markWatched,
                                 icon = Icons.Rounded.CheckCircle,
                                 primary = false,
                                 onClick = {
@@ -660,8 +662,8 @@ fun DetailScreen(
                 item(key = "cast") {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         CinefinSectionHeader(
-                            title = "Reparto",
-                            eyebrow = "INTÉRPRETES",
+                            title = s.castTitle,
+                            eyebrow = if (s.isEnglish) "ACTORS" else "INTÉRPRETES",
                             modifier = Modifier.padding(horizontal = 42.dp)
                         )
                         LazyRow(
@@ -686,8 +688,8 @@ fun DetailScreen(
                 item(key = "similar") {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         CinefinSectionHeader(
-                            title = "También te puede interesar",
-                            eyebrow = "AFINES",
+                            title = s.similarTitle,
+                            eyebrow = s.similarEyebrow,
                             modifier = Modifier.padding(horizontal = 42.dp)
                         )
                         LazyRow(
@@ -712,9 +714,9 @@ fun DetailScreen(
                 item(key = "more_by_director") {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         CinefinSectionHeader(
-                            title = "Más de ${dirInfo.second}",
-                            eyebrow = "DEL MISMO DIRECTOR",
-                            actionLabel = "Ver filmografía",
+                            title = "${s.moreByDirector} ${dirInfo.second}",
+                            eyebrow = s.moreByDirectorEyebrow,
+                            actionLabel = s.viewFilmography,
                             onActionClick = { onOpenPerson(dirInfo.first, dirInfo.second) },
                             modifier = Modifier.padding(horizontal = 42.dp)
                         )
@@ -739,8 +741,8 @@ fun DetailScreen(
                 item(key = "in_collections") {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         CinefinSectionHeader(
-                            title = "En colecciones",
-                            eyebrow = "COLECCIONES",
+                            title = s.inCollectionsTitle,
+                            eyebrow = s.collectionsTitle.uppercase(),
                             modifier = Modifier.padding(horizontal = 42.dp)
                         )
                         LazyRow(

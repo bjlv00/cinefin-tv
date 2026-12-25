@@ -55,6 +55,7 @@ import com.cinefin.tv.ui.components.CinefinLandscapeCard
 import com.cinefin.tv.ui.components.CinefinLoadingView
 import com.cinefin.tv.ui.components.CinefinPosterCard
 import com.cinefin.tv.ui.components.CinefinSectionHeader
+import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.theme.CinefinColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -70,6 +71,7 @@ fun HomeScreen(
     onOpenRandomPicker: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val s = LocalStrings.current
     var feed by remember { mutableStateOf<HomeFeedData?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -100,7 +102,7 @@ fun HomeScreen(
     }
 
     if (isLoading && feed == null) {
-        CinefinLoadingView("Preparando tu selección editorial…")
+        CinefinLoadingView(s.homeLoading)
         return
     }
     if (error != null && feed == null) {
@@ -139,8 +141,8 @@ fun HomeScreen(
             item(key = "watchlist") {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     CinefinSectionHeader(
-                        title = "Ver más tarde",
-                        eyebrow = "TU LISTA · ${data.watchlistItems.size} TÍTULOS",
+                        title = s.watchlistTitle,
+                        eyebrow = if (s.isEnglish) "YOUR LIST · ${data.watchlistItems.size} TITLES" else "TU LISTA · ${data.watchlistItems.size} TÍTULOS",
                         modifier = Modifier.padding(horizontal = 42.dp)
                     )
                     LazyRow(
@@ -164,8 +166,8 @@ fun HomeScreen(
             item(key = "hidden_gems") {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     CinefinSectionHeader(
-                        title = "Joyas por descubrir",
-                        eyebrow = "NO VISTAS · IMDb ≥ 7.7",
+                        title = s.hiddenGemsTitle,
+                        eyebrow = s.hiddenGemsEyebrow,
                         modifier = Modifier.padding(horizontal = 42.dp)
                     )
                     LazyRow(
@@ -189,8 +191,8 @@ fun HomeScreen(
             item(key = "anniversaries") {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     CinefinSectionHeader(
-                        title = "Tal día como hoy se estrenó…",
-                        eyebrow = "EFEMÉRIDES",
+                        title = s.onThisDayTitle,
+                        eyebrow = s.onThisDayEyebrow,
                         modifier = Modifier.padding(horizontal = 42.dp)
                     )
                     LazyRow(
@@ -289,8 +291,8 @@ fun HomeScreen(
             item(key = "resume") {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     CinefinSectionHeader(
-                        title = "Seguir viendo",
-                        eyebrow = "REANUDAR",
+                        title = s.resumeTitle,
+                        eyebrow = s.resumeEyebrow,
                         modifier = Modifier.padding(horizontal = 42.dp)
                     )
                     LazyRow(
@@ -315,7 +317,7 @@ fun HomeScreen(
             item(key = "next_up") {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     CinefinSectionHeader(
-                        title = "Próximos episodios",
+                        title = s.nextUpTitle,
                         eyebrow = "SERIES",
                         modifier = Modifier.padding(horizontal = 42.dp)
                     )
@@ -340,9 +342,9 @@ fun HomeScreen(
             item(key = "collections_hub") {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     CinefinSectionHeader(
-                        title = "Colecciones",
-                        eyebrow = "SELECCIÓN",
-                        actionLabel = "Ver todas",
+                        title = s.collectionsTitle,
+                        eyebrow = if (s.isEnglish) "SELECTION" else "SELECCIÓN",
+                        actionLabel = s.seeAll,
                         onActionClick = onSeeAllCollections,
                         modifier = Modifier.padding(horizontal = 42.dp)
                     )
@@ -368,9 +370,9 @@ fun HomeScreen(
             item(key = "latest_movies") {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     CinefinSectionHeader(
-                        title = "Añadidas recientemente",
-                        eyebrow = "PELÍCULAS",
-                        actionLabel = "Explorar catálogo",
+                        title = s.latestMoviesTitle,
+                        eyebrow = s.latestMoviesEyebrow,
+                        actionLabel = s.exploreCatalog,
                         onActionClick = onSeeAllCatalog,
                         modifier = Modifier.padding(horizontal = 42.dp)
                     )
@@ -396,8 +398,8 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     CinefinSectionHeader(
                         title = collection.name,
-                        eyebrow = "COLECCIÓN DESTACADA",
-                        actionLabel = "Ver colección",
+                        eyebrow = s.featuredCollectionEyebrow,
+                        actionLabel = s.viewCollection,
                         onActionClick = { onOpenCollection(collection) },
                         modifier = Modifier.padding(horizontal = 42.dp)
                     )
@@ -422,8 +424,8 @@ fun HomeScreen(
             item(key = "latest_series") {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     CinefinSectionHeader(
-                        title = "Series recientes",
-                        eyebrow = "FICCIONES Y DOCS",
+                        title = s.latestSeriesTitle,
+                        eyebrow = if (s.isEnglish) "SHOWS & DOCS" else "FICCIONES Y DOCS",
                         modifier = Modifier.padding(horizontal = 42.dp)
                     )
                     LazyRow(
@@ -522,12 +524,13 @@ private fun EditorialHero(
                         .height(2.dp)
                         .background(CinefinColors.Accent)
                 )
+                val s = LocalStrings.current
                 Text(
                     text = buildString {
                         if (item.resumePositionMs > 30_000L) {
-                            append("CONTINUAR VIENDO")
+                            append(if (s.isEnglish) "CONTINUE WATCHING" else "CONTINUAR VIENDO")
                         } else {
-                            append("TOP RECIENTES")
+                            append(s.topRecentEyebrow)
                             item.communityRating?.takeIf { it > 0f }?.let {
                                 append(" · IMDb ${String.format("%.1f", it)}")
                             }
@@ -625,21 +628,22 @@ private fun EditorialHero(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                val s = LocalStrings.current
                 val isResuming = item.resumePositionMs > 30_000L && !item.isPlayed
                 CinefinButton(
-                    text = if (isResuming) "Continuar · ${item.formattedRemaining ?: ""}" else "Reproducir",
+                    text = if (isResuming) "${s.continueWatchingLabel} · ${item.formattedRemaining ?: ""}".trimEnd(' ', '·') else s.play,
                     icon = Icons.Rounded.PlayArrow,
                     primary = true,
                     onClick = onPlay
                 )
                 CinefinButton(
-                    text = "Ver ficha",
+                    text = s.details,
                     icon = Icons.Rounded.Info,
                     primary = false,
                     onClick = onDetails
                 )
                 CinefinButton(
-                    text = "Aleatoria",
+                    text = s.random,
                     icon = Icons.Rounded.Casino,
                     primary = false,
                     onClick = onRandom

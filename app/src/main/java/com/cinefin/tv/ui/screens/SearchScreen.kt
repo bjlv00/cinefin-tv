@@ -53,6 +53,7 @@ import com.cinefin.tv.ui.components.CinefinFilmReelLoader
 import com.cinefin.tv.ui.components.CinefinPersonCard
 import com.cinefin.tv.ui.components.CinefinPosterCard
 import com.cinefin.tv.ui.components.CinefinSectionHeader
+import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.theme.CinefinColors
 import kotlinx.coroutines.delay
 
@@ -67,6 +68,7 @@ fun SearchScreen(
     onOpenPerson: (String, String) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    val s = LocalStrings.current
     var results by remember { mutableStateOf(SearchResults()) }
     var featuredDirectors by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
@@ -112,8 +114,8 @@ fun SearchScreen(
     ) {
         Column(modifier = Modifier.padding(horizontal = 42.dp)) {
             CinefinSectionHeader(
-                title = "Buscar",
-                eyebrow = "PELÍCULAS · COLECCIONES · DIRECTORES"
+                title = s.searchTitle,
+                eyebrow = if (s.isEnglish) "MOVIES · COLLECTIONS · DIRECTORS" else "PELÍCULAS · COLECCIONES · DIRECTORES"
             )
             Spacer(Modifier.height(14.dp))
             Row(
@@ -123,7 +125,7 @@ fun SearchScreen(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Título, director, intérprete, colección…") },
+                    placeholder = { Text(s.searchPlaceholder) },
                     leadingIcon = {
                         Icon(
                             Icons.Rounded.Search,
@@ -161,7 +163,7 @@ fun SearchScreen(
                 }
                 if (!remoteUrl.isNullOrBlank()) {
                     CinefinButton(
-                        text = if (showQr) "Ocultar QR" else "Mando móvil",
+                        text = if (showQr) s.hideQr else s.mobileRemote,
                         icon = Icons.Rounded.QrCode2,
                         primary = showQr,
                         onClick = { showQr = !showQr }
