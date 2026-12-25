@@ -33,3 +33,8 @@ El APK optimizado (R8 full mode + `allowRgb565`, ~3 MB) se genera en `app/build/
 adb connect IP_DE_TU_TV:5555
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
+
+## Licencia
+
+Distribuido bajo la licencia **GNU General Public License v3.0 (GPL-3.0)**. Consulta el archivo [LICENSE](LICENSE) para más detalles.
+
