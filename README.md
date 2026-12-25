@@ -38,3 +38,16 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 
 Distribuido bajo la licencia **GNU General Public License v3.0 (GPL-3.0)**. Consulta el archivo [LICENSE](LICENSE) para más detalles.
 
+## Librerías de terceros
+
+Cinefin TV utiliza las siguientes librerías de código abierto (todas bajo licencia **Apache 2.0**, compatible con GPL-3.0):
+
+- [Kotlin & kotlinx.serialization / coroutines](https://github.com/JetBrains/kotlin)
+- [AndroidX / Jetpack Compose / Compose for TV / Media3 (ExoPlayer)](https://developer.android.com/jetpack)
+- [OkHttp](https://square.github.io/okhttp/) y [Retrofit](https://square.github.io/retrofit/)
+- [Coil](https://coil-kt.github.io/coil/)
+- [ZXing](https://github.com/zxing/zxing)
+
+*Cinefin TV es un cliente independiente y no está afiliado oficialmente con Jellyfin.*
+
+
