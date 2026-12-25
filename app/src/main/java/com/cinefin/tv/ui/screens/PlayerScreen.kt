@@ -484,13 +484,17 @@ fun PlayerScreen(
         onExit()
     }
 
-    BackHandler {
+    fun handleBackAction() {
         when {
             panelMode != TrackPanelMode.NONE -> panelMode = TrackPanelMode.NONE
-            hudVisible && isPlaying -> hudVisible = false
+            showDiagnostics -> showDiagnostics = false
+            nextEpisodeCountdown != null -> nextEpisodeCancelled = true
+            hudVisible -> hudVisible = false
             else -> reportStopAndExit()
         }
     }
+
+    BackHandler { handleBackAction() }
 
     // Listen to ExoPlayer events
     DisposableEffect(exoPlayer) {
@@ -596,6 +600,10 @@ fun PlayerScreen(
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
                 when (keyEvent.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                        handleBackAction()
+                        true
+                    }
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                         if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                         bumpHud()

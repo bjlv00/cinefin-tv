@@ -583,7 +583,7 @@ fun SettingsScreen(
             }
 
             Text(
-                text = "Cinefin TV v1.0.1 · ${if (s.isEnglish) "Open-source nocturnal Jellyfin client" else "Cliente editorial nocturno para Jellyfin"}",
+                text = "Cinefin TV v1.0.2 · ${if (s.isEnglish) "Open-source nocturnal Jellyfin client" else "Cliente editorial nocturno para Jellyfin"}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = CinefinColors.TextMuted
             )
