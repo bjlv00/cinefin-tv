@@ -48,6 +48,14 @@ data class ElementumMediaItem(
     val watched: Boolean = false
 )
 
+data class ElementumMediaPage(
+    val items: List<ElementumMediaItem>,
+    val page: Int,
+    val totalPages: Int,
+    val totalResults: Int,
+    val hasMore: Boolean
+)
+
 data class ElementumEpisode(
     val season: Int,
     val episode: Int,
@@ -250,19 +258,71 @@ object ElementumClient {
         }
     }
 
+    suspend fun getListPage(
+        cfg: ElementumConfig,
+        media: String, // "movies" | "shows"
+        list: String,  // "popular" | "trending" | "top_rated" | "on_the_air"
+        lang: String = "es",
+        page: Int = 1,
+        limit: Int = 28
+    ): Result<ElementumMediaPage> {
+        val fallbackType = if (media == "shows") "show" else "movie"
+        return getJson(cfg, "/$media/lists/$list?page=$page&limit=$limit&lang=$lang").mapCatching { body ->
+            val arr = extractItemsArray(body)
+            val parsed = (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let { parseMediaItem(it, fallbackType) }
+            }.distinctBy { "${it.type}-${it.tmdbId}" }
+            val trimmed = body.trim()
+            val obj = if (trimmed.startsWith("{")) runCatching { JSONObject(trimmed) }.getOrNull() else null
+            val resPage = obj?.optInt("page", page)?.takeIf { it > 0 } ?: page
+            val totalPages = obj?.optInt("total_pages", 0) ?: 0
+            val totalResults = obj?.optInt("total_results", 0) ?: 0
+            val hasMore = if (totalPages > 0) resPage < totalPages else parsed.isNotEmpty() && arr.length() >= (limit / 2)
+            ElementumMediaPage(
+                items = parsed,
+                page = resPage,
+                totalPages = totalPages,
+                totalResults = totalResults,
+                hasMore = hasMore
+            )
+        }
+    }
+
     suspend fun getList(
         cfg: ElementumConfig,
         media: String, // "movies" | "shows"
         list: String,  // "popular" | "trending" | "top_rated" | "on_the_air"
         lang: String = "es",
         page: Int = 1
-    ): Result<List<ElementumMediaItem>> {
-        val fallbackType = if (media == "shows") "show" else "movie"
-        return getJson(cfg, "/$media/lists/$list?page=$page&limit=28&lang=$lang").mapCatching { body ->
+    ): Result<List<ElementumMediaItem>> = getListPage(cfg, media, list, lang, page).map { it.items }
+
+    suspend fun searchPage(
+        cfg: ElementumConfig,
+        query: String,
+        type: String, // "movie" | "show"
+        lang: String = "es",
+        page: Int = 1,
+        limit: Int = 30
+    ): Result<ElementumMediaPage> {
+        val q = withContext(Dispatchers.IO) { URLEncoder.encode(query.trim(), "UTF-8") }
+        return getJson(cfg, "/search?query=$q&type=$type&page=$page&limit=$limit&lang=$lang").mapCatching { body ->
             val arr = extractItemsArray(body)
-            (0 until arr.length()).mapNotNull { i ->
-                arr.optJSONObject(i)?.let { parseMediaItem(it, fallbackType) }
+            val parsed = (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let { parseMediaItem(it, type) }
             }.distinctBy { "${it.type}-${it.tmdbId}" }
+            val trimmed = body.trim()
+            val obj = if (trimmed.startsWith("{")) runCatching { JSONObject(trimmed) }.getOrNull() else null
+            val resPage = obj?.optInt("page", page)?.takeIf { it > 0 } ?: page
+            val totalPages = obj?.optInt("total_pages", 0) ?: 0
+            val totalResults = obj?.optInt("total_results", 0) ?: 0
+            val hasMore = if (totalPages > 0) resPage < totalPages else parsed.isNotEmpty() && arr.length() >= (limit / 2)
+            ElementumMediaPage(
+                items = parsed,
+                page = resPage,
+                totalPages = totalPages,
+                totalResults = totalResults,
+                hasMore = hasMore
+            )
         }
     }
 
@@ -270,16 +330,9 @@ object ElementumClient {
         cfg: ElementumConfig,
         query: String,
         type: String, // "movie" | "show"
-        lang: String = "es"
-    ): Result<List<ElementumMediaItem>> {
-        val q = withContext(Dispatchers.IO) { URLEncoder.encode(query.trim(), "UTF-8") }
-        return getJson(cfg, "/search?query=$q&type=$type&page=1&limit=30&lang=$lang").mapCatching { body ->
-            val arr = extractItemsArray(body)
-            (0 until arr.length()).mapNotNull { i ->
-                arr.optJSONObject(i)?.let { parseMediaItem(it, type) }
-            }.distinctBy { "${it.type}-${it.tmdbId}" }
-        }
-    }
+        lang: String = "es",
+        page: Int = 1
+    ): Result<List<ElementumMediaItem>> = searchPage(cfg, query, type, lang, page).map { it.items }
 
     suspend fun getShowSeasons(cfg: ElementumConfig, tmdbId: Int, lang: String = "es"): Result<List<Int>> =
         getJson(cfg, "/shows/$tmdbId?lang=$lang").mapCatching { body ->

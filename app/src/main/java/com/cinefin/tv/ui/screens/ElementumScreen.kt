@@ -27,9 +27,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -62,6 +64,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,6 +101,7 @@ import com.cinefin.tv.ui.components.CinefinSectionHeader
 import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.theme.CinefinColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 private enum class ElementumTab { DISCOVER, SEARCH, FAVORITES, QUEUE }
@@ -125,19 +129,31 @@ fun ElementumScreen(
     var activeTab by remember { mutableStateOf(ElementumTab.DISCOVER) }
     var selectedItem by remember { mutableStateOf<ElementumMediaItem?>(null) }
 
-    // Discover state
+    // Discover state (with pagination / infinite scroll)
     var discoverFilter by remember { mutableStateOf("movies_popular") }
     var discoverItems by remember { mutableStateOf<List<ElementumMediaItem>>(emptyList()) }
     var discoverLoading by remember { mutableStateOf(false) }
+    var discoverLoadingMore by remember { mutableStateOf(false) }
+    var discoverPage by remember { mutableIntStateOf(1) }
+    var discoverTotalPages by remember { mutableIntStateOf(0) }
+    var discoverHasMore by remember { mutableStateOf(false) }
+    var discoverGen by remember { mutableIntStateOf(0) }
     var discoverError by remember { mutableStateOf<String?>(null) }
+    val discoverGridState = rememberLazyGridState()
 
-    // Search state
+    // Search state (with pagination / infinite scroll)
     var query by remember { mutableStateOf("") }
     var searchType by remember { mutableStateOf("movie") } // movie | show
     var searchItems by remember { mutableStateOf<List<ElementumMediaItem>>(emptyList()) }
     var searchLoading by remember { mutableStateOf(false) }
+    var searchLoadingMore by remember { mutableStateOf(false) }
+    var searchPage by remember { mutableIntStateOf(1) }
+    var searchTotalPages by remember { mutableIntStateOf(0) }
+    var searchHasMore by remember { mutableStateOf(false) }
+    var searchGen by remember { mutableIntStateOf(0) }
     var searchError by remember { mutableStateOf<String?>(null) }
     var hasSearched by remember { mutableStateOf(false) }
+    val searchGridState = rememberLazyGridState()
 
     // Queue state
     var torrents by remember { mutableStateOf<List<ElementumTorrent>>(emptyList()) }
@@ -145,35 +161,91 @@ fun ElementumScreen(
     var queueError by remember { mutableStateOf<String?>(null) }
     var queueRefreshTick by remember { mutableIntStateOf(0) }
 
-    fun loadDiscover() {
-        discoverLoading = true
-        discoverError = null
-        val (media, list) = when (discoverFilter) {
-            "movies_trending" -> "movies" to "trending"
-            "movies_top" -> "movies" to "top_rated"
-            "shows_popular" -> "shows" to "popular"
-            "shows_on_air" -> "shows" to "on_the_air"
-            else -> "movies" to "popular"
+    fun currentDiscoverPair(): Pair<String, String> = when (discoverFilter) {
+        "movies_trending" -> "movies" to "trending"
+        "movies_top" -> "movies" to "top_rated"
+        "shows_popular" -> "shows" to "popular"
+        "shows_on_air" -> "shows" to "on_the_air"
+        else -> "movies" to "popular"
+    }
+
+    fun loadDiscover(reset: Boolean = true) {
+        if (!reset && (discoverLoading || discoverLoadingMore || !discoverHasMore)) return
+        val targetPage = if (reset) 1 else discoverPage + 1
+        val gen = if (reset) ++discoverGen else discoverGen
+        if (reset) {
+            discoverLoading = true
+            discoverError = null
+            discoverHasMore = false
+            discoverTotalPages = 0
+            discoverPage = 1
+            discoverItems = emptyList()
+        } else {
+            discoverLoadingMore = true
         }
+        val (media, list) = currentDiscoverPair()
         scope.launch {
-            ElementumClient.getList(config, media, list, lang = lang)
-                .onSuccess { discoverItems = it }
-                .onFailure { discoverError = it.message ?: "Error" }
-            discoverLoading = false
+            if (reset) runCatching { discoverGridState.scrollToItem(0) }
+            ElementumClient.getListPage(config, media, list, lang = lang, page = targetPage)
+                .onSuccess { pageRes ->
+                    if (gen != discoverGen) return@onSuccess
+                    val existingKeys = if (reset) HashSet<String>() else discoverItems.mapTo(HashSet()) { "${it.type}-${it.tmdbId}" }
+                    val added = pageRes.items.filter { existingKeys.add("${it.type}-${it.tmdbId}") }
+                    discoverItems = if (reset) pageRes.items else discoverItems + added
+                    discoverPage = pageRes.page
+                    discoverTotalPages = pageRes.totalPages
+                    discoverHasMore = pageRes.hasMore && (reset || added.isNotEmpty())
+                }
+                .onFailure {
+                    if (gen != discoverGen) return@onFailure
+                    if (reset) discoverError = it.message ?: "Error"
+                    else discoverHasMore = false
+                }
+            if (gen == discoverGen) {
+                discoverLoading = false
+                discoverLoadingMore = false
+            }
         }
     }
 
-    fun runSearch() {
+    fun runSearch(reset: Boolean = true) {
         val q = query.trim()
         if (q.length < 2) return
-        searchLoading = true
-        searchError = null
-        hasSearched = true
+        if (!reset && (searchLoading || searchLoadingMore || !searchHasMore)) return
+        val targetPage = if (reset) 1 else searchPage + 1
+        val gen = if (reset) ++searchGen else searchGen
+        if (reset) {
+            searchLoading = true
+            searchError = null
+            hasSearched = true
+            searchHasMore = false
+            searchTotalPages = 0
+            searchPage = 1
+            searchItems = emptyList()
+        } else {
+            searchLoadingMore = true
+        }
         scope.launch {
-            ElementumClient.search(config, q, searchType, lang = lang)
-                .onSuccess { searchItems = it }
-                .onFailure { searchError = it.message ?: "Error" }
-            searchLoading = false
+            if (reset) runCatching { searchGridState.scrollToItem(0) }
+            ElementumClient.searchPage(config, q, searchType, lang = lang, page = targetPage)
+                .onSuccess { pageRes ->
+                    if (gen != searchGen) return@onSuccess
+                    val existingKeys = if (reset) HashSet<String>() else searchItems.mapTo(HashSet()) { "${it.type}-${it.tmdbId}" }
+                    val added = pageRes.items.filter { existingKeys.add("${it.type}-${it.tmdbId}") }
+                    searchItems = if (reset) pageRes.items else searchItems + added
+                    searchPage = pageRes.page
+                    searchTotalPages = pageRes.totalPages
+                    searchHasMore = pageRes.hasMore && (reset || added.isNotEmpty())
+                }
+                .onFailure {
+                    if (gen != searchGen) return@onFailure
+                    if (reset) searchError = it.message ?: "Error"
+                    else searchHasMore = false
+                }
+            if (gen == searchGen) {
+                searchLoading = false
+                searchLoadingMore = false
+            }
         }
     }
 
@@ -286,8 +358,17 @@ fun ElementumScreen(
 
                     when {
                         discoverLoading && discoverItems.isEmpty() -> CinefinLoadingView(if (s.isEnglish) "Connecting to Elementum…" else "Conectando con Elementum…")
-                        discoverError != null && discoverItems.isEmpty() -> CinefinErrorView(discoverError ?: "Error", onRetry = ::loadDiscover)
-                        else -> ElementumGrid(discoverItems) { selectedItem = it }
+                        discoverError != null && discoverItems.isEmpty() -> CinefinErrorView(discoverError ?: "Error", onRetry = { loadDiscover(reset = true) })
+                        else -> ElementumGrid(
+                            items = discoverItems,
+                            gridState = discoverGridState,
+                            loadingMore = discoverLoadingMore,
+                            hasMore = discoverHasMore,
+                            currentPage = discoverPage,
+                            totalPages = discoverTotalPages,
+                            onLoadMore = { loadDiscover(reset = false) },
+                            onSelect = { selectedItem = it }
+                        )
                     }
                 }
 
@@ -368,13 +449,22 @@ fun ElementumScreen(
                     }
 
                     when {
-                        searchLoading -> CinefinLoadingView(if (s.isEnglish) "Searching…" else "Buscando…")
-                        searchError != null -> CinefinErrorView(searchError ?: "Error", onRetry = ::runSearch)
+                        searchLoading && searchItems.isEmpty() -> CinefinLoadingView(if (s.isEnglish) "Searching…" else "Buscando…")
+                        searchError != null && searchItems.isEmpty() -> CinefinErrorView(searchError ?: "Error", onRetry = { runSearch(reset = true) })
                         hasSearched && searchItems.isEmpty() -> Text(
                             text = if (s.isEnglish) "No results found." else "Sin resultados.",
                             color = CinefinColors.TextSecondary
                         )
-                        else -> ElementumGrid(searchItems) { selectedItem = it }
+                        else -> ElementumGrid(
+                            items = searchItems,
+                            gridState = searchGridState,
+                            loadingMore = searchLoadingMore,
+                            hasMore = searchHasMore,
+                            currentPage = searchPage,
+                            totalPages = searchTotalPages,
+                            onLoadMore = { runSearch(reset = false) },
+                            onSelect = { selectedItem = it }
+                        )
                     }
                 }
 
@@ -542,10 +632,35 @@ fun ElementumScreen(
 @Composable
 private fun ElementumGrid(
     items: List<ElementumMediaItem>,
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState = rememberLazyGridState(),
+    loadingMore: Boolean = false,
+    hasMore: Boolean = false,
+    currentPage: Int = 1,
+    totalPages: Int = 0,
+    onLoadMore: (() -> Unit)? = null,
     onSelect: (ElementumMediaItem) -> Unit
 ) {
     val context = LocalContext.current
+    val s = LocalStrings.current
+
+    if (onLoadMore != null) {
+        LaunchedEffect(gridState, hasMore, loadingMore, items.size) {
+            snapshotFlow {
+                val info = gridState.layoutInfo
+                val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                last to info.totalItemsCount
+            }
+                .distinctUntilChanged()
+                .collect { (last, total) ->
+                    if (hasMore && !loadingMore && total > 0 && last >= total - 8) {
+                        onLoadMore()
+                    }
+                }
+        }
+    }
+
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Adaptive(146.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -610,6 +725,35 @@ private fun ElementumGrid(
                     }
                     item.rating?.let {
                         Text("★ ${"%.1f".format(it)}", fontSize = 11.sp, color = CinefinColors.Gold, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+        if (loadingMore || (!hasMore && items.isNotEmpty() && totalPages > 1)) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (loadingMore) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CinefinFilmReelLoader(size = 24.dp)
+                            Text(
+                                text = if (s.isEnglish) "Loading page ${currentPage + 1}…" else "Cargando página ${currentPage + 1}…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = CinefinColors.TextSecondary
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = if (s.isEnglish) "Page $currentPage of $totalPages · ${items.size} titles"
+                            else "Página $currentPage de $totalPages · ${items.size} títulos",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CinefinColors.TextMuted
+                        )
                     }
                 }
             }
