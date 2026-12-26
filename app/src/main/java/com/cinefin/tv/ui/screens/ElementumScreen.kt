@@ -46,6 +46,8 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -188,6 +190,14 @@ fun ElementumScreen(
         }
     }
 
+    LaunchedEffect(query, searchType, activeTab) {
+        if (activeTab != ElementumTab.SEARCH) return@LaunchedEffect
+        val q = query.trim()
+        if (q.length < 2) return@LaunchedEffect
+        delay(420)
+        runSearch()
+    }
+
     Box(modifier = Modifier.fillMaxSize().background(CinefinColors.Background)) {
         Column(
             modifier = Modifier
@@ -197,12 +207,13 @@ fun ElementumScreen(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
                 CinefinSectionHeader(
                     title = "Elementum",
-                    eyebrow = if (s.isEnglish) "EXTERNAL SERVER" else "SERVIDOR EXTERNO"
+                    eyebrow = if (s.isEnglish) "EXTERNAL SERVER" else "SERVIDOR EXTERNO",
+                    modifier = Modifier.weight(1f)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CinefinFilterChip(
@@ -269,49 +280,51 @@ fun ElementumScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        var fieldFocused by remember { mutableStateOf(false) }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .background(CinefinColors.Surface, RoundedCornerShape(8.dp))
-                                .border(
-                                    width = if (fieldFocused) 1.5.dp else 1.dp,
-                                    color = if (fieldFocused) CinefinColors.Accent else CinefinColors.Border,
-                                    shape = RoundedCornerShape(8.dp)
-                                )
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
-                            BasicTextField(
-                                value = query,
-                                onValueChange = { query = it },
-                                singleLine = true,
-                                cursorBrush = SolidColor(CinefinColors.Accent),
-                                textStyle = TextStyle(color = CinefinColors.TextPrimary, fontSize = 16.sp),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { runSearch() }),
-                                modifier = Modifier.fillMaxWidth().onFocusChanged { fieldFocused = it.isFocused },
-                                decorationBox = { inner ->
-                                    if (query.isEmpty()) {
-                                        Text(
-                                            text = if (s.isEnglish) "Search title in Elementum…" else "Buscar título en Elementum…",
-                                            color = CinefinColors.TextMuted,
-                                            fontSize = 16.sp
-                                        )
-                                    }
-                                    inner()
-                                }
-                            )
-                        }
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = {
+                                Text(if (s.isEnglish) "Search title in Elementum…" else "Buscar título en Elementum…")
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Search, contentDescription = null, tint = CinefinColors.Accent)
+                            },
+                            trailingIcon = {
+                                if (searchLoading) CinefinFilmReelLoader(size = 20.dp)
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { runSearch() }),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = CinefinColors.TextPrimary,
+                                unfocusedTextColor = CinefinColors.TextPrimary,
+                                focusedBorderColor = CinefinColors.Accent,
+                                unfocusedBorderColor = CinefinColors.Border,
+                                cursorColor = CinefinColors.Accent,
+                                focusedContainerColor = CinefinColors.SurfaceElevated,
+                                unfocusedContainerColor = CinefinColors.SurfaceElevated
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
                         CinefinFilterChip(
                             label = if (s.isEnglish) "Movies" else "Películas",
                             selected = searchType == "movie",
-                            onClick = { searchType = "movie"; if (hasSearched) runSearch() }
+                            onClick = { searchType = "movie"; if (query.trim().length >= 2) runSearch() }
                         )
                         CinefinFilterChip(
                             label = "Series",
                             selected = searchType == "show",
-                            onClick = { searchType = "show"; if (hasSearched) runSearch() }
+                            onClick = { searchType = "show"; if (query.trim().length >= 2) runSearch() }
                         )
+                        if (query.isNotEmpty()) {
+                            CinefinButton(
+                                text = s.clear,
+                                icon = Icons.Rounded.Close,
+                                primary = false,
+                                onClick = { query = ""; searchItems = emptyList(); hasSearched = false; searchError = null }
+                            )
+                        }
                         CinefinButton(
                             text = if (s.isEnglish) "Search" else "Buscar",
                             icon = Icons.Rounded.Search,
