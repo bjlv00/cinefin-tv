@@ -1,0 +1,792 @@
+package com.cinefin.tv.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.cinefin.tv.data.api.ElementumClient
+import com.cinefin.tv.data.api.ElementumConfig
+import com.cinefin.tv.data.api.ElementumEpisode
+import com.cinefin.tv.data.api.ElementumMediaItem
+import com.cinefin.tv.data.api.ElementumStream
+import com.cinefin.tv.data.api.ElementumTorrent
+import com.cinefin.tv.ui.components.CinefinButton
+import com.cinefin.tv.ui.components.CinefinErrorView
+import com.cinefin.tv.ui.components.CinefinFilmReelLoader
+import com.cinefin.tv.ui.components.CinefinFilterChip
+import com.cinefin.tv.ui.components.CinefinLoadingView
+import com.cinefin.tv.ui.components.CinefinSectionHeader
+import com.cinefin.tv.ui.i18n.LocalStrings
+import com.cinefin.tv.ui.theme.CinefinColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private enum class ElementumTab { DISCOVER, SEARCH, QUEUE }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ElementumScreen(
+    config: ElementumConfig,
+    onPlayStream: (
+        title: String,
+        uri: String,
+        type: String,
+        tmdbId: Int,
+        season: Int?,
+        episode: Int?
+    ) -> Unit
+) {
+    val s = LocalStrings.current
+    val lang = if (s.isEnglish) "en" else "es"
+    val scope = rememberCoroutineScope()
+
+    var activeTab by remember { mutableStateOf(ElementumTab.DISCOVER) }
+    var selectedItem by remember { mutableStateOf<ElementumMediaItem?>(null) }
+
+    // Discover state
+    var discoverFilter by remember { mutableStateOf("movies_popular") }
+    var discoverItems by remember { mutableStateOf<List<ElementumMediaItem>>(emptyList()) }
+    var discoverLoading by remember { mutableStateOf(false) }
+    var discoverError by remember { mutableStateOf<String?>(null) }
+
+    // Search state
+    var query by remember { mutableStateOf("") }
+    var searchType by remember { mutableStateOf("movie") } // movie | show
+    var searchItems by remember { mutableStateOf<List<ElementumMediaItem>>(emptyList()) }
+    var searchLoading by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+    var hasSearched by remember { mutableStateOf(false) }
+
+    // Queue state
+    var torrents by remember { mutableStateOf<List<ElementumTorrent>>(emptyList()) }
+    var queueLoading by remember { mutableStateOf(false) }
+    var queueError by remember { mutableStateOf<String?>(null) }
+    var queueRefreshTick by remember { mutableIntStateOf(0) }
+
+    fun loadDiscover() {
+        discoverLoading = true
+        discoverError = null
+        val (media, list) = when (discoverFilter) {
+            "movies_trending" -> "movies" to "trending"
+            "movies_top" -> "movies" to "top_rated"
+            "shows_popular" -> "shows" to "popular"
+            "shows_on_air" -> "shows" to "on_the_air"
+            else -> "movies" to "popular"
+        }
+        scope.launch {
+            ElementumClient.getList(config, media, list, lang = lang)
+                .onSuccess { discoverItems = it }
+                .onFailure { discoverError = it.message ?: "Error" }
+            discoverLoading = false
+        }
+    }
+
+    fun runSearch() {
+        val q = query.trim()
+        if (q.length < 2) return
+        searchLoading = true
+        searchError = null
+        hasSearched = true
+        scope.launch {
+            ElementumClient.search(config, q, searchType, lang = lang)
+                .onSuccess { searchItems = it }
+                .onFailure { searchError = it.message ?: "Error" }
+            searchLoading = false
+        }
+    }
+
+    fun loadQueue() {
+        queueLoading = true
+        queueError = null
+        scope.launch {
+            ElementumClient.getTorrents(config)
+                .onSuccess { torrents = it }
+                .onFailure { queueError = it.message ?: "Error" }
+            queueLoading = false
+        }
+    }
+
+    LaunchedEffect(discoverFilter, config.normalizedBase) {
+        if (config.isConfigured && activeTab == ElementumTab.DISCOVER) loadDiscover()
+    }
+
+    LaunchedEffect(activeTab, queueRefreshTick) {
+        if (config.isConfigured && activeTab == ElementumTab.QUEUE) {
+            loadQueue()
+            while (activeTab == ElementumTab.QUEUE) {
+                delay(4000)
+                ElementumClient.getTorrents(config).onSuccess { torrents = it }
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(CinefinColors.Background)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 42.dp, vertical = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                CinefinSectionHeader(
+                    title = "Elementum",
+                    eyebrow = if (s.isEnglish) "EXTERNAL SERVER" else "SERVIDOR EXTERNO"
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CinefinFilterChip(
+                        label = if (s.isEnglish) "Discover" else "Descubrir",
+                        selected = activeTab == ElementumTab.DISCOVER,
+                        onClick = { activeTab = ElementumTab.DISCOVER; if (discoverItems.isEmpty()) loadDiscover() }
+                    )
+                    CinefinFilterChip(
+                        label = if (s.isEnglish) "Search" else "Buscar",
+                        selected = activeTab == ElementumTab.SEARCH,
+                        onClick = { activeTab = ElementumTab.SEARCH }
+                    )
+                    CinefinFilterChip(
+                        label = if (s.isEnglish) "Queue" else "Cola",
+                        selected = activeTab == ElementumTab.QUEUE,
+                        onClick = { activeTab = ElementumTab.QUEUE }
+                    )
+                }
+            }
+
+            when (activeTab) {
+                ElementumTab.DISCOVER -> {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CinefinFilterChip(
+                            label = if (s.isEnglish) "Popular movies" else "Películas populares",
+                            selected = discoverFilter == "movies_popular",
+                            onClick = { discoverFilter = "movies_popular" }
+                        )
+                        CinefinFilterChip(
+                            label = if (s.isEnglish) "Trending" else "Tendencias",
+                            selected = discoverFilter == "movies_trending",
+                            onClick = { discoverFilter = "movies_trending" }
+                        )
+                        CinefinFilterChip(
+                            label = if (s.isEnglish) "Top rated" else "Mejor valoradas",
+                            selected = discoverFilter == "movies_top",
+                            onClick = { discoverFilter = "movies_top" }
+                        )
+                        CinefinFilterChip(
+                            label = if (s.isEnglish) "Popular series" else "Series populares",
+                            selected = discoverFilter == "shows_popular",
+                            onClick = { discoverFilter = "shows_popular" }
+                        )
+                        CinefinFilterChip(
+                            label = if (s.isEnglish) "On the air" else "En emisión",
+                            selected = discoverFilter == "shows_on_air",
+                            onClick = { discoverFilter = "shows_on_air" }
+                        )
+                    }
+
+                    when {
+                        discoverLoading && discoverItems.isEmpty() -> CinefinLoadingView(if (s.isEnglish) "Connecting to Elementum…" else "Conectando con Elementum…")
+                        discoverError != null && discoverItems.isEmpty() -> CinefinErrorView(discoverError ?: "Error", onRetry = ::loadDiscover)
+                        else -> ElementumGrid(discoverItems) { selectedItem = it }
+                    }
+                }
+
+                ElementumTab.SEARCH -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        var fieldFocused by remember { mutableStateOf(false) }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(CinefinColors.Surface, RoundedCornerShape(8.dp))
+                                .border(
+                                    width = if (fieldFocused) 1.5.dp else 1.dp,
+                                    color = if (fieldFocused) CinefinColors.Accent else CinefinColors.Border,
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            BasicTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                singleLine = true,
+                                cursorBrush = SolidColor(CinefinColors.Accent),
+                                textStyle = TextStyle(color = CinefinColors.TextPrimary, fontSize = 16.sp),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { runSearch() }),
+                                modifier = Modifier.fillMaxWidth().onFocusChanged { fieldFocused = it.isFocused },
+                                decorationBox = { inner ->
+                                    if (query.isEmpty()) {
+                                        Text(
+                                            text = if (s.isEnglish) "Search title in Elementum…" else "Buscar título en Elementum…",
+                                            color = CinefinColors.TextMuted,
+                                            fontSize = 16.sp
+                                        )
+                                    }
+                                    inner()
+                                }
+                            )
+                        }
+                        CinefinFilterChip(
+                            label = if (s.isEnglish) "Movies" else "Películas",
+                            selected = searchType == "movie",
+                            onClick = { searchType = "movie"; if (hasSearched) runSearch() }
+                        )
+                        CinefinFilterChip(
+                            label = "Series",
+                            selected = searchType == "show",
+                            onClick = { searchType = "show"; if (hasSearched) runSearch() }
+                        )
+                        CinefinButton(
+                            text = if (s.isEnglish) "Search" else "Buscar",
+                            icon = Icons.Rounded.Search,
+                            primary = true,
+                            onClick = ::runSearch
+                        )
+                    }
+
+                    when {
+                        searchLoading -> CinefinLoadingView(if (s.isEnglish) "Searching…" else "Buscando…")
+                        searchError != null -> CinefinErrorView(searchError ?: "Error", onRetry = ::runSearch)
+                        hasSearched && searchItems.isEmpty() -> Text(
+                            text = if (s.isEnglish) "No results found." else "Sin resultados.",
+                            color = CinefinColors.TextSecondary
+                        )
+                        else -> ElementumGrid(searchItems) { selectedItem = it }
+                    }
+                }
+
+                ElementumTab.QUEUE -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CinefinButton(
+                            text = if (s.isEnglish) "Refresh" else "Actualizar",
+                            icon = Icons.Rounded.Refresh,
+                            primary = false,
+                            onClick = { queueRefreshTick++ }
+                        )
+                        Text(
+                            text = "${torrents.size} ${if (s.isEnglish) "items" else "elementos"}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CinefinColors.TextMuted
+                        )
+                    }
+
+                    when {
+                        queueLoading && torrents.isEmpty() -> CinefinLoadingView(if (s.isEnglish) "Loading queue…" else "Cargando cola…")
+                        queueError != null && torrents.isEmpty() -> CinefinErrorView(queueError ?: "Error", onRetry = ::loadQueue)
+                        torrents.isEmpty() -> Text(
+                            text = if (s.isEnglish) "No active torrents on your Elementum server." else "No hay torrents activos en tu servidor Elementum.",
+                            color = CinefinColors.TextSecondary
+                        )
+                        else -> LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(bottom = 24.dp)
+                        ) {
+                            items(torrents, key = { it.infoHash }) { tor ->
+                                val isPaused = tor.status.contains("pause", ignoreCase = true)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(CinefinColors.Surface, RoundedCornerShape(10.dp))
+                                        .border(1.dp, CinefinColors.Border, RoundedCornerShape(10.dp))
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = tor.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Text(
+                                            text = "${"%.1f".format(tor.progress)}%",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = CinefinColors.AccentFocus
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp)
+                                            .background(CinefinColors.SurfaceHighlight, RoundedCornerShape(3.dp))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth((tor.progress / 100f).coerceIn(0f, 1f))
+                                                .height(5.dp)
+                                                .background(CinefinColors.Accent, RoundedCornerShape(3.dp))
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = listOfNotNull(
+                                                tor.status.ifBlank { null },
+                                                formatBytes(tor.sizeBytes).takeIf { tor.sizeBytes > 0 },
+                                                "${formatBytes(tor.downloadRate)}/s".takeIf { tor.downloadRate > 0 },
+                                                "S:${tor.seeds} P:${tor.peers}"
+                                            ).joinToString(" · "),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = CinefinColors.TextMuted
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            CinefinButton(
+                                                text = if (isPaused) (if (s.isEnglish) "Resume" else "Reanudar") else (if (s.isEnglish) "Pause" else "Pausar"),
+                                                icon = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                                primary = false,
+                                                onClick = {
+                                                    scope.launch {
+                                                        if (isPaused) ElementumClient.resumeTorrent(config, tor.infoHash)
+                                                        else ElementumClient.pauseTorrent(config, tor.infoHash)
+                                                        loadQueue()
+                                                    }
+                                                }
+                                            )
+                                            CinefinButton(
+                                                text = if (s.isEnglish) "Delete" else "Eliminar",
+                                                icon = Icons.Rounded.Delete,
+                                                primary = false,
+                                                onClick = {
+                                                    scope.launch {
+                                                        ElementumClient.deleteTorrent(config, tor.infoHash, deleteFiles = false)
+                                                        loadQueue()
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Stream selector overlay when an item is clicked
+        selectedItem?.let { item ->
+            ElementumStreamSelectorOverlay(
+                item = item,
+                config = config,
+                lang = lang,
+                onDismiss = { selectedItem = null },
+                onSelectStream = { stream, season, episode ->
+                    selectedItem = null
+                    val displayTitle = if (season != null && episode != null) {
+                        "${item.title} · T${season}E${episode}"
+                    } else item.title
+                    onPlayStream(
+                        displayTitle,
+                        stream.uri,
+                        if (item.type == "show") "episode" else "movie",
+                        item.tmdbId,
+                        season,
+                        episode
+                    )
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ElementumGrid(
+    items: List<ElementumMediaItem>,
+    onSelect: (ElementumMediaItem) -> Unit
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(146.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp)
+    ) {
+        items(items, key = { "${it.type}-${it.tmdbId}" }) { item ->
+            var focused by remember { mutableStateOf(false) }
+            val scale by animateFloatAsState(if (focused) 1.05f else 1f, tween(130), label = "elCard")
+            Column(
+                modifier = Modifier
+                    .graphicsLayer { scaleX = scale; scaleY = scale }
+                    .onFocusChanged { focused = it.isFocused }
+                    .focusable()
+                    .clickable { onSelect(item) }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(2f / 3f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(CinefinColors.SurfaceElevated)
+                        .border(
+                            width = if (focused) 2.dp else 0.75.dp,
+                            color = if (focused) CinefinColors.AccentFocus else CinefinColors.Border,
+                            shape = RoundedCornerShape(8.dp)
+                        )
+                ) {
+                    if (item.posterUrl != null) {
+                        AsyncImage(
+                            model = item.posterUrl,
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier.fillMaxSize().padding(10.dp),
+                            contentAlignment = Alignment.BottomStart
+                        ) {
+                            Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 3)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontSize = 13.sp,
+                    color = if (focused) CinefinColors.AccentFocus else CinefinColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    item.year?.let {
+                        Text("$it", fontSize = 11.sp, color = CinefinColors.TextMuted)
+                    }
+                    item.rating?.let {
+                        Text("★ ${"%.1f".format(it)}", fontSize = 11.sp, color = CinefinColors.Gold, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ElementumStreamSelectorOverlay(
+    item: ElementumMediaItem,
+    config: ElementumConfig,
+    lang: String,
+    onDismiss: () -> Unit,
+    onSelectStream: (ElementumStream, Int?, Int?) -> Unit
+) {
+    val s = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    var seasons by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var selectedSeason by remember { mutableStateOf<Int?>(null) }
+    var episodes by remember { mutableStateOf<List<ElementumEpisode>>(emptyList()) }
+    var selectedEpisode by remember { mutableStateOf<Int?>(null) }
+    var streams by remember { mutableStateOf<List<ElementumStream>>(emptyList()) }
+    var loadingStreams by remember { mutableStateOf(false) }
+    var streamError by remember { mutableStateOf<String?>(null) }
+
+    BackHandler { onDismiss() }
+
+    fun loadStreams(season: Int? = null, episode: Int? = null) {
+        loadingStreams = true
+        streamError = null
+        streams = emptyList()
+        scope.launch {
+            val res = if (item.type == "show" && season != null && episode != null) {
+                ElementumClient.getEpisodeStreams(config, item.tmdbId, season, episode)
+            } else {
+                ElementumClient.getMovieStreams(config, item.tmdbId)
+            }
+            res.onSuccess { streams = it }
+                .onFailure { streamError = it.message ?: "Error" }
+            loadingStreams = false
+        }
+    }
+
+    LaunchedEffect(item.tmdbId, item.type) {
+        if (item.type == "movie") {
+            loadStreams()
+        } else {
+            val list = ElementumClient.getShowSeasons(config, item.tmdbId, lang).getOrDefault(listOf(1))
+            seasons = list
+            val firstSeason = list.firstOrNull() ?: 1
+            selectedSeason = firstSeason
+            val eps = ElementumClient.getSeasonEpisodes(config, item.tmdbId, firstSeason, lang).getOrDefault(emptyList())
+            episodes = eps
+            val firstEp = eps.firstOrNull()?.episode
+            if (firstEp != null) {
+                selectedEpisode = firstEp
+                loadStreams(firstSeason, firstEp)
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.90f))
+            .padding(36.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.92f),
+            shape = RoundedCornerShape(14.dp),
+            color = CinefinColors.Surface,
+            border = BorderStroke(1.dp, CinefinColors.Border)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    item.posterUrl?.let { url ->
+                        AsyncImage(
+                            model = url,
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.width(88.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp))
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(item.title, style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            item.year?.let { Text("$it", color = CinefinColors.TextSecondary, fontSize = 13.sp) }
+                            item.rating?.let {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Icon(Icons.Rounded.Star, null, tint = CinefinColors.Gold, modifier = Modifier.size(14.dp))
+                                    Text("%.1f".format(it), color = CinefinColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                        item.overview?.let {
+                            Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    CinefinButton(text = s.close, icon = Icons.Rounded.Close, primary = false, onClick = onDismiss)
+                }
+
+                if (item.type == "show" && seasons.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(seasons) { sn ->
+                            CinefinFilterChip(
+                                label = if (s.isEnglish) "Season $sn" else "Temporada $sn",
+                                selected = selectedSeason == sn,
+                                onClick = {
+                                    selectedSeason = sn
+                                    scope.launch {
+                                        val eps = ElementumClient.getSeasonEpisodes(config, item.tmdbId, sn, lang).getOrDefault(emptyList())
+                                        episodes = eps
+                                        val firstEp = eps.firstOrNull()?.episode
+                                        selectedEpisode = firstEp
+                                        if (firstEp != null) loadStreams(sn, firstEp)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    if (episodes.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(episodes, key = { it.episode }) { ep ->
+                                CinefinFilterChip(
+                                    label = "E${ep.episode} · ${ep.title.take(18)}",
+                                    selected = selectedEpisode == ep.episode,
+                                    onClick = {
+                                        selectedEpisode = ep.episode
+                                        loadStreams(selectedSeason, ep.episode)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = if (s.isEnglish) "AVAILABLE STREAMS" else "FUENTES DISPONIBLES",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CinefinColors.Accent
+                )
+
+                when {
+                    loadingStreams -> {
+                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                CinefinFilmReelLoader(size = 46.dp)
+                                Text(
+                                    if (s.isEnglish) "Querying your Elementum server…" else "Consultando tu servidor Elementum…",
+                                    color = CinefinColors.TextSecondary
+                                )
+                            }
+                        }
+                    }
+                    streamError != null -> {
+                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                            CinefinErrorView(streamError ?: "Error", onRetry = { loadStreams(selectedSeason, selectedEpisode) })
+                        }
+                    }
+                    streams.isEmpty() -> {
+                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                            Text(
+                                if (s.isEnglish) "No streams returned by your server." else "Tu servidor no ha devuelto fuentes.",
+                                color = CinefinColors.TextSecondary
+                            )
+                        }
+                    }
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(streams) { st ->
+                                var focused by remember { mutableStateOf(false) }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            if (focused) CinefinColors.AccentSoft else CinefinColors.SurfaceElevated,
+                                            RoundedCornerShape(8.dp)
+                                        )
+                                        .border(
+                                            width = if (focused) 1.5.dp else 0.75.dp,
+                                            color = if (focused) CinefinColors.AccentFocus else CinefinColors.Border,
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
+                                        .onFocusChanged { focused = it.isFocused }
+                                        .focusable()
+                                        .clickable { onSelectStream(st, selectedSeason, selectedEpisode) }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, null, tint = CinefinColors.AccentFocus)
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(
+                                            text = st.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontSize = 14.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = listOfNotNull(
+                                                st.resolution,
+                                                st.rip,
+                                                st.codec,
+                                                st.audio,
+                                                st.language,
+                                                st.provider
+                                            ).joinToString(" · "),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontSize = 12.sp,
+                                            color = CinefinColors.Accent
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        if (st.sizeBytes > 0) {
+                                            Text(formatBytes(st.sizeBytes), fontSize = 12.sp, color = CinefinColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                                        }
+                                        Text("S:${st.seeds} · P:${st.peers}", fontSize = 11.sp, color = CinefinColors.TextMuted)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val kb = bytes / 1024.0
+    val mb = kb / 1024.0
+    val gb = mb / 1024.0
+    return when {
+        gb >= 1.0 -> "%.2f GB".format(gb)
+        mb >= 1.0 -> "%.1f MB".format(mb)
+        kb >= 1.0 -> "%.0f KB".format(kb)
+        else -> "$bytes B"
+    }
+}

@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.cinefin.tv.data.api.ElementumConfig
 import com.cinefin.tv.data.model.BaseItemDto
 import com.cinefin.tv.data.remote.RemoteSearchServer
 import com.cinefin.tv.ui.components.CinefinSidebarRail
@@ -42,6 +43,8 @@ import com.cinefin.tv.ui.screens.CatalogScreen
 import com.cinefin.tv.ui.screens.CollectionDetailScreen
 import com.cinefin.tv.ui.screens.CollectionsScreen
 import com.cinefin.tv.ui.screens.DetailScreen
+import com.cinefin.tv.ui.screens.ElementumPlayerScreen
+import com.cinefin.tv.ui.screens.ElementumScreen
 import com.cinefin.tv.ui.screens.HistoryScreen
 import com.cinefin.tv.ui.screens.HomeScreen
 import com.cinefin.tv.ui.screens.LoginScreen
@@ -179,6 +182,28 @@ private fun CinefinRoot(
         }
     }
 
+    val elementumConfig = remember(session.elementumUrl, session.elementumUsername, session.elementumPassword) {
+        ElementumConfig(
+            baseUrl = session.elementumUrl,
+            username = session.elementumUsername,
+            password = session.elementumPassword
+        )
+    }
+
+    if (current is AppDestination.ElementumPlayer) {
+        ElementumPlayerScreen(
+            config = elementumConfig,
+            title = current.title,
+            uri = current.uri,
+            type = current.type,
+            tmdbId = current.tmdbId,
+            season = current.season,
+            episode = current.episode,
+            onExit = { navigator.pop() }
+        )
+        return@CompositionLocalProvider
+    }
+
     BackHandler(enabled = !showScreensaver && !showRandomPicker && navigator.backStack.size > 1 && current !is AppDestination.Player) {
         navigator.pop()
     }
@@ -294,7 +319,8 @@ private fun CinefinRoot(
                 val activeTab = (current as? AppDestination.Main)?.tab ?: TopTab.HOME
                 CinefinSidebarRail(
                     selectedTab = activeTab,
-                    onSelectTab = { navigator.selectTab(it) }
+                    onSelectTab = { navigator.selectTab(it) },
+                    showElementum = session.elementumEnabled && session.elementumUrl.isNotBlank()
                 )
             }
 
@@ -344,6 +370,21 @@ private fun CinefinRoot(
                             onOpenItem = ::openItem,
                             onOpenYearSummary = { navigator.navigate(AppDestination.YearSummary) }
                         )
+                        TopTab.ELEMENTUM -> ElementumScreen(
+                            config = elementumConfig,
+                            onPlayStream = { title, uri, type, tmdbId, season, episode ->
+                                navigator.navigate(
+                                    AppDestination.ElementumPlayer(
+                                        title = title,
+                                        uri = uri,
+                                        type = type,
+                                        tmdbId = tmdbId,
+                                        season = season,
+                                        episode = episode
+                                    )
+                                )
+                            }
+                        )
                         TopTab.SETTINGS -> SettingsScreen(
                             repository = repository,
                             onLoggedOut = { navigator.selectTab(TopTab.HOME) },
@@ -391,6 +432,7 @@ private fun CinefinRoot(
                     )
 
                     is AppDestination.Player -> Unit
+                    is AppDestination.ElementumPlayer -> Unit
                 }
             }
         }

@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
@@ -131,7 +132,8 @@ fun CinefinBrandMark(
 fun CinefinSidebarRail(
     selectedTab: TopTab,
     onSelectTab: (TopTab) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showElementum: Boolean = false
 ) {
     var railHasFocus by remember { mutableStateOf(false) }
     val width by animateDpAsState(
@@ -164,13 +166,16 @@ fun CinefinSidebarRail(
         Spacer(Modifier.height(40.dp))
 
         val s = LocalStrings.current
-        val mainTabs = listOf(
-            Triple(TopTab.HOME, s.navHome, Icons.Rounded.Home),
-            Triple(TopTab.COLLECTIONS, s.navCollections, Icons.Rounded.CollectionsBookmark),
-            Triple(TopTab.CATALOG, s.navCatalog, Icons.Rounded.Movie),
-            Triple(TopTab.SEARCH, s.navSearch, Icons.Rounded.Search),
-            Triple(TopTab.HISTORY, s.navHistory, Icons.Rounded.History)
-        )
+        val mainTabs = buildList {
+            add(Triple(TopTab.HOME, s.navHome, Icons.Rounded.Home))
+            add(Triple(TopTab.COLLECTIONS, s.navCollections, Icons.Rounded.CollectionsBookmark))
+            add(Triple(TopTab.CATALOG, s.navCatalog, Icons.Rounded.Movie))
+            add(Triple(TopTab.SEARCH, s.navSearch, Icons.Rounded.Search))
+            add(Triple(TopTab.HISTORY, s.navHistory, Icons.Rounded.History))
+            if (showElementum) {
+                add(Triple(TopTab.ELEMENTUM, "Elementum", Icons.Rounded.CloudQueue))
+            }
+        }
 
         Column(
             modifier = Modifier.fillMaxWidth(),

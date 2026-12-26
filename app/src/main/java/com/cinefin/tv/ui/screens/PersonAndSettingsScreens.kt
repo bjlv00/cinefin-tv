@@ -21,12 +21,14 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
@@ -47,12 +49,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
 import com.cinefin.tv.BuildConfig
 import com.cinefin.tv.data.api.AppReleaseInfo
+import com.cinefin.tv.data.api.ElementumClient
+import com.cinefin.tv.data.api.ElementumConfig
 import com.cinefin.tv.data.api.GitHubUpdater
 import com.cinefin.tv.data.api.JellyfinRepository
 import com.cinefin.tv.data.model.BaseItemDto
@@ -238,6 +247,12 @@ fun SettingsScreen(
     var updateProgress by remember { mutableStateOf(0) }
     var updateInfo by remember { mutableStateOf<AppReleaseInfo?>(null) }
     var updateMessage by remember { mutableStateOf<String?>(null) }
+    var elEnabled by remember(session.elementumEnabled) { mutableStateOf(session.elementumEnabled) }
+    var elUrl by remember(session.elementumUrl) { mutableStateOf(session.elementumUrl) }
+    var elUser by remember(session.elementumUsername) { mutableStateOf(session.elementumUsername) }
+    var elPass by remember(session.elementumPassword) { mutableStateOf(session.elementumPassword) }
+    var elTesting by remember { mutableStateOf(false) }
+    var elStatus by remember { mutableStateOf<String?>(null) }
 
     Box(modifier = Modifier.fillMaxSize().background(CinefinColors.Background)) {
     Column(
@@ -600,7 +615,128 @@ fun SettingsScreen(
             )
         }
 
-        // 5b. Updates (GitHub Releases)
+        // 5b. Optional standalone Elementum server
+        SettingsCard(eyebrow = if (s.isEnglish) "ELEMENTUM (OPTIONAL)" else "ELEMENTUM (OPCIONAL)") {
+            Text(
+                text = if (s.isEnglish) {
+                    "Separate tab from Jellyfin. The menu icon only appears when enabled and configured with your own server URL. No indexers or providers are bundled."
+                } else {
+                    "Sección separada de Jellyfin. El icono del menú solo aparece si está activado y configurado con la URL de tu propio servidor. No incluye indexadores ni proveedores."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = CinefinColors.TextSecondary
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CinefinFilterChip(
+                    label = if (s.isEnglish) "Disabled" else "Desactivado",
+                    selected = !elEnabled,
+                    onClick = {
+                        elEnabled = false
+                        repository.prefs.updateElementumSettings(enabled = false, url = elUrl, username = elUser, password = elPass)
+                        elStatus = if (s.isEnglish) "Hidden from menu." else "Oculto del menú."
+                    }
+                )
+                CinefinFilterChip(
+                    label = if (s.isEnglish) "Enabled" else "Activado",
+                    selected = elEnabled,
+                    onClick = {
+                        elEnabled = true
+                        repository.prefs.updateElementumSettings(enabled = true, url = elUrl, username = elUser, password = elPass)
+                    }
+                )
+            }
+
+            if (elEnabled) {
+                ElementumSettingField(
+                    label = if (s.isEnglish) "Server URL (e.g. http://192.168.1.10:65220)" else "URL del servidor (ej. http://192.168.1.10:65220)",
+                    value = elUrl,
+                    onValueChange = { elUrl = it }
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ElementumSettingField(
+                        label = if (s.isEnglish) "User (optional)" else "Usuario (opcional)",
+                        value = elUser,
+                        onValueChange = { elUser = it },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ElementumSettingField(
+                        label = if (s.isEnglish) "Password (optional)" else "Contraseña (opcional)",
+                        value = elPass,
+                        onValueChange = { elPass = it },
+                        isPassword = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CinefinButton(
+                        text = if (s.isEnglish) "Save" else "Guardar",
+                        icon = Icons.Rounded.CloudQueue,
+                        primary = true,
+                        onClick = {
+                            repository.prefs.updateElementumSettings(
+                                enabled = elEnabled && elUrl.isNotBlank(),
+                                url = elUrl,
+                                username = elUser,
+                                password = elPass
+                            )
+                            elStatus = if (elUrl.isNotBlank()) {
+                                if (s.isEnglish) "Saved. Elementum icon is now visible in the menu." else "Guardado. El icono de Elementum ya aparece en el menú."
+                            } else {
+                                if (s.isEnglish) "Enter a valid server URL to show the icon." else "Introduce una URL válida para mostrar el icono."
+                            }
+                        }
+                    )
+                    CinefinButton(
+                        text = if (elTesting) {
+                            if (s.isEnglish) "Testing…" else "Probando…"
+                        } else {
+                            if (s.isEnglish) "Test connection" else "Probar conexión"
+                        },
+                        primary = false,
+                        enabled = !elTesting && elUrl.isNotBlank(),
+                        onClick = {
+                            elTesting = true
+                            elStatus = null
+                            val cfg = ElementumConfig(elUrl, elUser, elPass)
+                            scope.launch {
+                                ElementumClient.testConnection(cfg)
+                                    .onSuccess { info ->
+                                        repository.prefs.updateElementumSettings(
+                                            enabled = true,
+                                            url = elUrl,
+                                            username = elUser,
+                                            password = elPass
+                                        )
+                                        elStatus = "OK · Elementum v${info.version} (${if (info.authRequired) "auth" else "sin auth"})"
+                                    }
+                                    .onFailure { err ->
+                                        elStatus = (if (s.isEnglish) "Connection error: " else "Error de conexión: ") + (err.message ?: "")
+                                    }
+                                elTesting = false
+                            }
+                        }
+                    )
+                }
+            }
+
+            elStatus?.let { msg ->
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (msg.startsWith("OK") || msg.contains("Guardado") || msg.contains("Saved")) CinefinColors.AccentFocus else CinefinColors.TextSecondary
+                )
+            }
+        }
+
+        // 5c. Updates (GitHub Releases)
         SettingsCard(eyebrow = if (s.isEnglish) "UPDATES" else "ACTUALIZACIONES") {
             val currentVer = BuildConfig.VERSION_NAME
             Text(
@@ -827,6 +963,41 @@ fun SettingsScreen(
             }
         }
     }
+    }
+}
+
+@Composable
+private fun ElementumSettingField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    isPassword: Boolean = false
+) {
+    var focused by remember { mutableStateOf(false) }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = CinefinColors.TextMuted)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(CinefinColors.Background, RoundedCornerShape(8.dp))
+                .border(
+                    width = if (focused) 1.5.dp else 1.dp,
+                    color = if (focused) CinefinColors.Accent else CinefinColors.Border,
+                    shape = RoundedCornerShape(8.dp)
+                )
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                cursorBrush = SolidColor(CinefinColors.Accent),
+                visualTransformation = if (isPassword) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+                textStyle = TextStyle(color = CinefinColors.TextPrimary, fontSize = 14.sp),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+            )
+        }
     }
 }
 

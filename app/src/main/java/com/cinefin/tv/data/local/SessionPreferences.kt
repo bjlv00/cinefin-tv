@@ -47,7 +47,12 @@ data class SessionState(
     // UI & Screensaver
     val screensaverMinutes: Int = 5,
     val showRatingsOnCards: Boolean = true,
-    val appLanguage: String = "es" // es, en
+    val appLanguage: String = "es", // es, en
+    // Optional standalone Elementum server (generic BYO-server integration, off by default)
+    val elementumEnabled: Boolean = false,
+    val elementumUrl: String = "",
+    val elementumUsername: String = "",
+    val elementumPassword: String = ""
 ) {
     val isAuthenticated: Boolean
         get() = serverUrl.isNotBlank() && accessToken.isNotBlank() && userId.isNotBlank()
@@ -131,7 +136,11 @@ class SessionPreferences(context: Context) {
             subtitleStyle = prefs.getString(KEY_SUB_STYLE, "shadow") ?: "shadow",
             screensaverMinutes = prefs.getInt(KEY_SCREENSAVER_MINUTES, 5),
             showRatingsOnCards = prefs.getBoolean(KEY_SHOW_RATINGS_CARDS, true),
-            appLanguage = prefs.getString(KEY_APP_LANGUAGE, "es") ?: "es"
+            appLanguage = prefs.getString(KEY_APP_LANGUAGE, "es") ?: "es",
+            elementumEnabled = prefs.getBoolean(KEY_ELEMENTUM_ENABLED, false),
+            elementumUrl = prefs.getString(KEY_ELEMENTUM_URL, "") ?: "",
+            elementumUsername = prefs.getString(KEY_ELEMENTUM_USER, "") ?: "",
+            elementumPassword = prefs.getString(KEY_ELEMENTUM_PASS, "") ?: ""
         )
     }
 
@@ -228,6 +237,21 @@ class SessionPreferences(context: Context) {
         _state.value = readState()
     }
 
+    fun updateElementumSettings(
+        enabled: Boolean = current.elementumEnabled,
+        url: String = current.elementumUrl,
+        username: String = current.elementumUsername,
+        password: String = current.elementumPassword
+    ) {
+        prefs.edit()
+            .putBoolean(KEY_ELEMENTUM_ENABLED, enabled)
+            .putString(KEY_ELEMENTUM_URL, url.trim())
+            .putString(KEY_ELEMENTUM_USER, username.trim())
+            .putString(KEY_ELEMENTUM_PASS, password)
+            .apply()
+        _state.value = readState()
+    }
+
     fun clearSession(keepServerUrl: Boolean = true, removeFromSaved: Boolean = false) {
         val currentUser = current.userId
         val currentServer = current.serverUrl
@@ -274,5 +298,9 @@ class SessionPreferences(context: Context) {
         private const val KEY_SCREENSAVER_MINUTES = "screensaver_minutes"
         private const val KEY_SHOW_RATINGS_CARDS = "show_ratings_cards"
         private const val KEY_APP_LANGUAGE = "app_language"
+        private const val KEY_ELEMENTUM_ENABLED = "elementum_enabled"
+        private const val KEY_ELEMENTUM_URL = "elementum_url"
+        private const val KEY_ELEMENTUM_USER = "elementum_user"
+        private const val KEY_ELEMENTUM_PASS = "elementum_pass"
     }
 }

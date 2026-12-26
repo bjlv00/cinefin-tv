@@ -8,6 +8,7 @@ enum class TopTab {
     CATALOG,
     SEARCH,
     HISTORY,
+    ELEMENTUM,
     SETTINGS
 }
 
@@ -31,6 +32,14 @@ sealed interface AppDestination {
         val seriesId: String? = null,
         val audioMode: AudioMode = AudioMode.DEFAULT,
         val mediaSourceId: String? = null
+    ) : AppDestination
+    data class ElementumPlayer(
+        val title: String,
+        val uri: String,
+        val type: String,
+        val tmdbId: Int,
+        val season: Int? = null,
+        val episode: Int? = null
     ) : AppDestination
 }
 
