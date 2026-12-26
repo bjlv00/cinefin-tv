@@ -484,6 +484,7 @@ fun PlayerScreen(
         exoPlayer.playWhenReady = false
         exoPlayer.pause()
         exoPlayer.stop()
+        exoPlayer.clearMediaItems()
         if (currentPlan != null) {
             CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
                 runCatching { repository.reportPlaybackStopped(currentPlan, itemId, posTicks) }

@@ -1,20 +1,31 @@
 package com.cinefin.tv.ui.screens
 
 import android.app.Activity
+import android.graphics.Color as AndroidColor
+import android.graphics.Typeface
+import android.net.Uri
+import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,13 +33,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Forward30
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -42,12 +62,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,20 +80,27 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.cinefin.tv.data.api.ElementumClient
 import com.cinefin.tv.data.api.ElementumConfig
 import com.cinefin.tv.data.api.ElementumFileChoice
 import com.cinefin.tv.data.api.ElementumPlaybackSession
+import com.cinefin.tv.data.api.OpenSubtitleResult
+import com.cinefin.tv.data.api.OpenSubtitlesClient
 import com.cinefin.tv.ui.components.CinefinButton
 import com.cinefin.tv.ui.components.CinefinFilmReelLoader
+import com.cinefin.tv.ui.components.CinefinFilterChip
 import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.theme.CinefinColors
 import kotlinx.coroutines.CoroutineScope
@@ -76,8 +108,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
+
+private enum class ElPlayerPanel { NONE, AUDIO, SUBTITLES, OS_SEARCH }
 
 @OptIn(UnstableApi::class)
+@kotlin.OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ElementumPlayerScreen(
     config: ElementumConfig,
@@ -87,6 +123,9 @@ fun ElementumPlayerScreen(
     tmdbId: Int,
     season: Int?,
     episode: Int?,
+    streamName: String? = null,
+    preferredSubLang: String = "spa",
+    subtitleStyle: String = "shadow",
     onExit: () -> Unit
 ) {
     val s = LocalStrings.current
@@ -105,6 +144,22 @@ fun ElementumPlayerScreen(
     var durMs by remember { mutableLongStateOf(0L) }
     var hudVisible by remember { mutableStateOf(true) }
     var hudTick by remember { mutableIntStateOf(0) }
+    var panel by remember { mutableStateOf(ElPlayerPanel.NONE) }
+    var tracksVersion by remember { mutableIntStateOf(0) }
+    var hasStopped by remember { mutableStateOf(false) }
+
+    // OpenSubtitles state
+    var externalSubFile by remember { mutableStateOf<File?>(null) }
+    var externalSubLabel by remember { mutableStateOf<String?>(null) }
+    var externalSubOffsetMs by remember { mutableLongStateOf(0L) }
+    var osNotice by remember { mutableStateOf<String?>(null) }
+    var osQuery by remember { mutableStateOf(title.replace(Regex("·.*$"), "").trim()) }
+    var osLang by remember { mutableStateOf(preferredSubLang.ifBlank { "spa" }) }
+    var osResults by remember { mutableStateOf<List<OpenSubtitleResult>>(emptyList()) }
+    var osSearching by remember { mutableStateOf(false) }
+    var osError by remember { mutableStateOf<String?>(null) }
+    var osDownloading by remember { mutableStateOf(false) }
+    var autoHashChecked by remember { mutableStateOf(false) }
 
     val exoPlayer = remember {
         val factory = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
@@ -114,11 +169,96 @@ fun ElementumPlayerScreen(
             .apply { playWhenReady = true }
     }
 
+    fun attachExternalSubtitle(file: File, label: String, lang: String) {
+        val url = streamReadyUrl ?: return
+        val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        val wasPlaying = exoPlayer.isPlaying
+        val mime = if (file.extension.equals("vtt", true)) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP
+
+        val subConfig = MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(file))
+            .setMimeType(mime)
+            .setLanguage(lang)
+            .setLabel(label)
+            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+            .build()
+
+        val mediaItem = MediaItem.Builder()
+            .setUri(url)
+            .setSubtitleConfigurations(listOf(subConfig))
+            .build()
+
+        exoPlayer.setMediaItem(mediaItem, resumePos)
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setPreferredTextLanguage(lang)
+            .build()
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = wasPlaying
+    }
+
+    fun applyOpenSubtitle(sub: OpenSubtitleResult, autoTag: Boolean = false) {
+        osDownloading = true
+        scope.launch {
+            OpenSubtitlesClient.downloadSubtitle(context, sub)
+                .onSuccess { file ->
+                    externalSubFile = file
+                    externalSubOffsetMs = 0L
+                    externalSubLabel = "OpenSubtitles · ${sub.language.uppercase()}"
+                    attachExternalSubtitle(file, externalSubLabel!!, sub.language)
+                    osNotice = if (autoTag) {
+                        if (s.isEnglish) "Exact subtitle auto-downloaded" else "Subtítulo exacto descargado"
+                    } else {
+                        if (s.isEnglish) "Subtitle loaded" else "Subtítulo cargado"
+                    }
+                    Toast.makeText(context, osNotice, Toast.LENGTH_SHORT).show()
+                    panel = ElPlayerPanel.NONE
+                }
+                .onFailure { err ->
+                    osError = err.message ?: "Error"
+                    Toast.makeText(context, "OpenSubtitles: ${err.message}", Toast.LENGTH_SHORT).show()
+                }
+            osDownloading = false
+        }
+    }
+
+    fun shiftExternalSubtitle(deltaMs: Long) {
+        val baseFile = externalSubFile ?: return
+        val newOffset = if (deltaMs == 0L) 0L else externalSubOffsetMs + deltaMs
+        scope.launch {
+            OpenSubtitlesClient.writeShiftedSrt(context, baseFile, newOffset)
+                .onSuccess { shifted ->
+                    externalSubOffsetMs = newOffset
+                    attachExternalSubtitle(shifted, externalSubLabel ?: "OpenSubtitles", osLang)
+                }
+        }
+    }
+
+    fun searchOpenSubtitles() {
+        val q = osQuery.trim()
+        if (q.isBlank()) return
+        osSearching = true
+        osError = null
+        scope.launch {
+            OpenSubtitlesClient.searchByQuery(
+                query = q,
+                lang = osLang,
+                season = season,
+                episode = episode,
+                expectedRelease = streamName
+            ).onSuccess { osResults = it }
+                .onFailure { osError = it.message ?: "Error" }
+            osSearching = false
+        }
+    }
+
     fun stopAndExit() {
+        if (hasStopped) return
+        hasStopped = true
         val sid = session?.id
         exoPlayer.playWhenReady = false
         exoPlayer.pause()
         exoPlayer.stop()
+        exoPlayer.clearMediaItems()
         if (!sid.isNullOrBlank()) {
             CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
                 runCatching { ElementumClient.stopPlayback(config, sid) }
@@ -128,8 +268,12 @@ fun ElementumPlayerScreen(
     }
 
     fun handleBack() {
-        if (hudVisible && streamReadyUrl != null && errorMsg == null) hudVisible = false
-        else stopAndExit()
+        when {
+            panel == ElPlayerPanel.OS_SEARCH -> panel = ElPlayerPanel.SUBTITLES
+            panel != ElPlayerPanel.NONE -> panel = ElPlayerPanel.NONE
+            hudVisible && streamReadyUrl != null && errorMsg == null -> hudVisible = false
+            else -> stopAndExit()
+        }
     }
 
     BackHandler { handleBack() }
@@ -141,7 +285,7 @@ fun ElementumPlayerScreen(
         onDispose { win?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
-    // Stop cleanly when user presses OS Home button
+    // Stop cleanly when leaving the app (OS Home button / background)
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, exoPlayer) {
         val observer = LifecycleEventObserver { _, event ->
@@ -156,6 +300,7 @@ fun ElementumPlayerScreen(
         errorMsg = null
         streamReadyUrl = null
         fileChoices = emptyList()
+        autoHashChecked = false
         val startRes = ElementumClient.startPlayback(
             cfg = config,
             uri = uri,
@@ -198,13 +343,58 @@ fun ElementumPlayerScreen(
                 }
             }
             "error" -> errorMsg = current.error ?: "Error de Elementum"
-            "stopped" -> onExit()
+            "stopped" -> stopAndExit()
+        }
+    }
+
+    // Automatic OpenSubtitles exact-match check (moviehash via HTTP Range -> exact release fallback)
+    LaunchedEffect(streamReadyUrl) {
+        val url = streamReadyUrl ?: return@LaunchedEffect
+        if (autoHashChecked) return@LaunchedEffect
+        autoHashChecked = true
+
+        val hashPair = OpenSubtitlesClient.computeStreamHash(url)
+        val exactFromHash = if (hashPair != null) {
+            OpenSubtitlesClient.searchByHash(
+                hashHex = hashPair.first,
+                byteSize = hashPair.second,
+                lang = osLang,
+                expectedRelease = streamName
+            ).getOrDefault(emptyList()).firstOrNull { it.isExactHashMatch }
+        } else null
+
+        if (exactFromHash != null) {
+            applyOpenSubtitle(exactFromHash, autoTag = true)
+            return@LaunchedEffect
+        }
+
+        // Exact release-name match fallback (strictly exact normalized name, never random guess)
+        if (!streamName.isNullOrBlank()) {
+            val fromQuery = OpenSubtitlesClient.searchByQuery(
+                query = title,
+                lang = osLang,
+                season = season,
+                episode = episode,
+                expectedRelease = streamName
+            ).getOrDefault(emptyList())
+            val exactRelease = fromQuery.firstOrNull { it.isExactReleaseMatch }
+            if (exactRelease != null) {
+                applyOpenSubtitle(exactRelease, autoTag = true)
+                return@LaunchedEffect
+            }
+        }
+
+        osNotice = if (s.isEnglish) {
+            "No exact subtitle match found. Use Subtitles to search."
+        } else {
+            "Sin coincidencia exacta en OpenSubtitles. Usa Subtítulos para buscar."
         }
     }
 
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { tracksVersion++ }
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY && exoPlayer.duration > 0) durMs = exoPlayer.duration
@@ -221,7 +411,7 @@ fun ElementumPlayerScreen(
         }
     }
 
-    // Keep Elementum session alive (it drops sessions idle > 60s)
+    // Keep Elementum session alive (it stops idle sessions after 60s)
     LaunchedEffect(streamReadyUrl, session?.id) {
         val sid = session?.id ?: return@LaunchedEffect
         if (streamReadyUrl == null) return@LaunchedEffect
@@ -243,10 +433,17 @@ fun ElementumPlayerScreen(
         }
     }
 
-    LaunchedEffect(hudVisible, isPlaying, hudTick) {
-        if (hudVisible && isPlaying && streamReadyUrl != null) {
+    LaunchedEffect(hudVisible, isPlaying, hudTick, panel) {
+        if (hudVisible && isPlaying && streamReadyUrl != null && panel == ElPlayerPanel.NONE) {
             delay(4500)
             hudVisible = false
+        }
+    }
+
+    LaunchedEffect(osNotice) {
+        if (osNotice != null) {
+            delay(5000)
+            osNotice = null
         }
     }
 
@@ -279,7 +476,27 @@ fun ElementumPlayerScreen(
     ) {
         if (streamReadyUrl != null) {
             AndroidView(
-                factory = { ctx -> PlayerView(ctx).apply { useController = false; player = exoPlayer } },
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        player = exoPlayer
+                        subtitleView?.apply {
+                            val textColor = if (subtitleStyle == "yellow") AndroidColor.parseColor("#DEC08F") else AndroidColor.parseColor("#DCD6CB")
+                            val bgColor = if (subtitleStyle == "box") AndroidColor.argb(185, 6, 6, 8) else AndroidColor.TRANSPARENT
+                            setStyle(
+                                CaptionStyleCompat(
+                                    textColor,
+                                    bgColor,
+                                    AndroidColor.TRANSPARENT,
+                                    CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+                                    AndroidColor.BLACK,
+                                    Typeface.DEFAULT_BOLD
+                                )
+                            )
+                            setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+                        }
+                    }
+                },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -301,9 +518,26 @@ fun ElementumPlayerScreen(
             }
         }
 
-        if (streamReadyUrl != null && isBuffering) {
+        if (streamReadyUrl != null && (isBuffering || osDownloading)) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CinefinFilmReelLoader(size = 54.dp)
+            }
+        }
+
+        // Subtle OpenSubtitles status toast pill
+        osNotice?.let { notice ->
+            Surface(
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 74.dp, end = 32.dp),
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xDD0D0E12),
+                border = BorderStroke(1.dp, CinefinColors.Accent.copy(alpha = 0.45f))
+            ) {
+                Text(
+                    text = notice,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    fontSize = 12.sp,
+                    color = CinefinColors.AccentFocus
+                )
             }
         }
 
@@ -348,7 +582,11 @@ fun ElementumPlayerScreen(
         }
 
         // Player HUD
-        AnimatedVisibility(visible = hudVisible && streamReadyUrl != null && errorMsg == null, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(
+            visible = hudVisible && streamReadyUrl != null && errorMsg == null && panel == ElPlayerPanel.NONE,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
             Box(Modifier.fillMaxSize()) {
                 Row(
                     modifier = Modifier
@@ -379,15 +617,252 @@ fun ElementumPlayerScreen(
                         Text(fmtMs(posMs), fontSize = 12.sp, color = CinefinColors.TextSecondary)
                         Text(if (durMs > 0) "-${fmtMs((durMs - posMs).coerceAtLeast(0L))}" else "", fontSize = 12.sp, color = CinefinColors.TextSecondary)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CinefinButton(
-                            text = if (isPlaying) s.pause else s.play,
-                            icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            primary = true,
-                            onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play(); hudTick++ }
-                        )
-                        CinefinButton("-15s", { exoPlayer.seekTo((exoPlayer.currentPosition - 15_000L).coerceAtLeast(0L)); hudTick++ }, icon = Icons.Rounded.Replay10, primary = false)
-                        CinefinButton("+30s", { exoPlayer.seekTo((exoPlayer.currentPosition + 30_000L).coerceAtMost(durMs.coerceAtLeast(0L))); hudTick++ }, icon = Icons.Rounded.Forward30, primary = false)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CinefinButton(
+                                text = if (isPlaying) s.pause else s.play,
+                                icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                primary = true,
+                                onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play(); hudTick++ }
+                            )
+                            CinefinButton("-15s", { exoPlayer.seekTo((exoPlayer.currentPosition - 15_000L).coerceAtLeast(0L)); hudTick++ }, icon = Icons.Rounded.Replay10, primary = false)
+                            CinefinButton("+30s", { exoPlayer.seekTo((exoPlayer.currentPosition + 30_000L).coerceAtMost(durMs.coerceAtLeast(0L))); hudTick++ }, icon = Icons.Rounded.Forward30, primary = false)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CinefinButton(s.audio, { panel = ElPlayerPanel.AUDIO; hudTick++ }, icon = Icons.Rounded.GraphicEq, primary = false)
+                            CinefinButton(s.subtitles, { panel = ElPlayerPanel.SUBTITLES; hudTick++ }, icon = Icons.Rounded.Subtitles, primary = false)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Audio / Subtitles / OpenSubtitles Search Panel
+        if (panel != ElPlayerPanel.NONE) {
+            val currentTracks = remember(tracksVersion) { exoPlayer.currentTracks }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .padding(40.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(if (panel == ElPlayerPanel.OS_SEARCH) 0.88f else 0.64f)
+                        .then(if (panel == ElPlayerPanel.OS_SEARCH) Modifier.fillMaxHeight(0.88f) else Modifier),
+                    shape = RoundedCornerShape(14.dp),
+                    color = CinefinColors.Surface,
+                    border = BorderStroke(1.dp, CinefinColors.Border)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        when (panel) {
+                            ElPlayerPanel.AUDIO -> {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(s.audio, style = MaterialTheme.typography.headlineMedium)
+                                    CinefinButton(s.close, { panel = ElPlayerPanel.NONE }, icon = Icons.Rounded.Close, primary = false)
+                                }
+                                val audioGroups = currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                                if (audioGroups.isEmpty()) {
+                                    Text(if (s.isEnglish) "No alternate audio tracks." else "Sin pistas de audio alternativas.", color = CinefinColors.TextSecondary)
+                                } else {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        audioGroups.forEach { g ->
+                                            for (i in 0 until g.length) {
+                                                val f = g.getTrackFormat(i)
+                                                val lbl = listOfNotNull(f.language?.uppercase(), f.label).joinToString(" · ").ifBlank { "Audio ${i + 1}" }
+                                                CinefinFilterChip(lbl, g.isTrackSelected(i), onClick = {
+                                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                                        .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                                                        .build()
+                                                    panel = ElPlayerPanel.NONE
+                                                })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            ElPlayerPanel.SUBTITLES -> {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(s.subtitles, style = MaterialTheme.typography.headlineMedium)
+                                    CinefinButton(s.close, { panel = ElPlayerPanel.NONE }, icon = Icons.Rounded.Close, primary = false)
+                                }
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    CinefinFilterChip(if (s.isEnglish) "Off" else "Desactivados", exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT), onClick = {
+                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                                            .build()
+                                        panel = ElPlayerPanel.NONE
+                                    })
+                                    currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.forEach { g ->
+                                        for (i in 0 until g.length) {
+                                            val f = g.getTrackFormat(i)
+                                            val lbl = listOfNotNull(f.language?.uppercase(), f.label).joinToString(" · ").ifBlank { "Sub ${i + 1}" }
+                                            CinefinFilterChip(lbl, g.isTrackSelected(i), onClick = {
+                                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                                    .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                                                    .build()
+                                                panel = ElPlayerPanel.NONE
+                                            })
+                                        }
+                                    }
+                                }
+
+                                if (externalSubFile != null) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        "${if (s.isEnglish) "SYNC OFFSET" else "DESFASE"}: ${"%+.1f".format(externalSubOffsetMs / 1000.0)}s",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = CinefinColors.Accent
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        CinefinButton("-0.5s", { shiftExternalSubtitle(-500L) }, primary = false)
+                                        CinefinButton("0s", { shiftExternalSubtitle(0L) }, primary = false)
+                                        CinefinButton("+0.5s", { shiftExternalSubtitle(500L) }, primary = false)
+                                    }
+                                }
+
+                                Spacer(Modifier.height(6.dp))
+                                CinefinButton(
+                                    text = if (s.isEnglish) "Search on OpenSubtitles" else "Buscar en OpenSubtitles",
+                                    icon = Icons.Rounded.Search,
+                                    primary = true,
+                                    onClick = {
+                                        panel = ElPlayerPanel.OS_SEARCH
+                                        if (osResults.isEmpty()) searchOpenSubtitles()
+                                    }
+                                )
+                            }
+
+                            ElPlayerPanel.OS_SEARCH -> {
+                                val fm = LocalFocusManager.current
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("OpenSubtitles", style = MaterialTheme.typography.headlineMedium)
+                                    CinefinButton(s.back, { panel = ElPlayerPanel.SUBTITLES }, icon = Icons.AutoMirrored.Rounded.ArrowBack, primary = false)
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedTextField(
+                                        value = osQuery,
+                                        onValueChange = { osQuery = it },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(8.dp),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                        keyboardActions = KeyboardActions(onSearch = { searchOpenSubtitles() }),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = CinefinColors.TextPrimary,
+                                            unfocusedTextColor = CinefinColors.TextPrimary,
+                                            focusedBorderColor = CinefinColors.Accent,
+                                            unfocusedBorderColor = CinefinColors.Border,
+                                            cursorColor = CinefinColors.Accent,
+                                            focusedContainerColor = CinefinColors.Background,
+                                            unfocusedContainerColor = CinefinColors.Background
+                                        ),
+                                        modifier = Modifier.weight(1f).onPreviewKeyEvent { ev ->
+                                            if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                                                when (ev.nativeKeyEvent.keyCode) {
+                                                    KeyEvent.KEYCODE_DPAD_DOWN -> { fm.moveFocus(FocusDirection.Down); true }
+                                                    KeyEvent.KEYCODE_DPAD_UP -> { fm.moveFocus(FocusDirection.Up); true }
+                                                    else -> false
+                                                }
+                                            } else false
+                                        }
+                                    )
+                                    listOf("spa" to "ES", "eng" to "EN", "fra" to "FR").forEach { (code, lbl) ->
+                                        CinefinFilterChip(lbl, osLang == code, onClick = {
+                                            osLang = code
+                                            searchOpenSubtitles()
+                                        })
+                                    }
+                                    CinefinButton(
+                                        text = if (s.isEnglish) "Search" else "Buscar",
+                                        icon = Icons.Rounded.Search,
+                                        primary = true,
+                                        onClick = ::searchOpenSubtitles
+                                    )
+                                }
+
+                                when {
+                                    osSearching -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                                        CinefinFilmReelLoader(size = 44.dp)
+                                    }
+                                    osError != null -> Text(osError ?: "Error", color = CinefinColors.Danger)
+                                    osResults.isEmpty() -> Text(
+                                        if (s.isEnglish) "No subtitles found." else "Sin subtítulos encontrados.",
+                                        color = CinefinColors.TextSecondary
+                                    )
+                                    else -> LazyColumn(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        items(osResults, key = { it.id }) { sub ->
+                                            var focused by remember { mutableStateOf(false) }
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(
+                                                        if (focused) CinefinColors.AccentSoft else CinefinColors.SurfaceElevated,
+                                                        RoundedCornerShape(8.dp)
+                                                    )
+                                                    .border(
+                                                        width = if (focused) 1.5.dp else 0.75.dp,
+                                                        color = if (focused) CinefinColors.AccentFocus else if (sub.isExactMatch) CinefinColors.Accent else CinefinColors.Border,
+                                                        shape = RoundedCornerShape(8.dp)
+                                                    )
+                                                    .onFocusChanged { focused = it.isFocused }
+                                                    .focusable()
+                                                    .clickable { applyOpenSubtitle(sub) }
+                                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(sub.fileName, fontSize = 13.sp, color = CinefinColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text(
+                                                        listOfNotNull(
+                                                            sub.language.uppercase(),
+                                                            sub.format.uppercase(),
+                                                            "${sub.downloads} DL",
+                                                            if (sub.rating > 0) "★ ${"%.1f".format(sub.rating)}" else null
+                                                        ).joinToString(" · "),
+                                                        fontSize = 11.sp,
+                                                        color = CinefinColors.TextMuted
+                                                    )
+                                                }
+                                                if (sub.isExactMatch) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(4.dp),
+                                                        color = CinefinColors.Accent
+                                                    ) {
+                                                        Text(
+                                                            if (s.isEnglish) "EXACT" else "EXACTO",
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            color = CinefinColors.TextOnAccent
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            ElPlayerPanel.NONE -> Unit
+                        }
                     }
                 }
             }

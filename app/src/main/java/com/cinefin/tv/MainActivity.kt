@@ -151,9 +151,21 @@ private fun CinefinRoot(
         )
     }
 
-    DisposableEffect(session.isAuthenticated) {
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(session.isAuthenticated, lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> if (session.isAuthenticated) remoteServer.start()
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> remoteServer.stop()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         if (session.isAuthenticated) remoteServer.start()
-        onDispose { remoteServer.stop() }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            remoteServer.stop()
+        }
     }
 
         if (!session.isAuthenticated) {
@@ -199,6 +211,9 @@ private fun CinefinRoot(
             tmdbId = current.tmdbId,
             season = current.season,
             episode = current.episode,
+            streamName = current.streamName,
+            preferredSubLang = session.preferredSubtitleLang,
+            subtitleStyle = session.subtitleStyle,
             onExit = { navigator.pop() }
         )
         return@CompositionLocalProvider
@@ -372,7 +387,7 @@ private fun CinefinRoot(
                         )
                         TopTab.ELEMENTUM -> ElementumScreen(
                             config = elementumConfig,
-                            onPlayStream = { title, uri, type, tmdbId, season, episode ->
+                            onPlayStream = { title, uri, type, tmdbId, season, episode, streamName ->
                                 navigator.navigate(
                                     AppDestination.ElementumPlayer(
                                         title = title,
@@ -380,7 +395,8 @@ private fun CinefinRoot(
                                         type = type,
                                         tmdbId = tmdbId,
                                         season = season,
-                                        episode = episode
+                                        episode = episode,
+                                        streamName = streamName
                                     )
                                 )
                             }

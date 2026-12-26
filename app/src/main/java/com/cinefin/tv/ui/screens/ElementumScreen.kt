@@ -106,7 +106,8 @@ fun ElementumScreen(
         type: String,
         tmdbId: Int,
         season: Int?,
-        episode: Int?
+        episode: Int?,
+        streamName: String?
     ) -> Unit
 ) {
     val s = LocalStrings.current
@@ -499,7 +500,8 @@ fun ElementumScreen(
                         if (item.type == "show") "episode" else "movie",
                         item.tmdbId,
                         season,
-                        episode
+                        episode,
+                        stream.name
                     )
                 }
             )
