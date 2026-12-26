@@ -61,12 +61,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -280,6 +283,7 @@ fun ElementumScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val elFocusManager = LocalFocusManager.current
                         OutlinedTextField(
                             value = query,
                             onValueChange = { query = it },
@@ -305,7 +309,23 @@ fun ElementumScreen(
                                 focusedContainerColor = CinefinColors.SurfaceElevated,
                                 unfocusedContainerColor = CinefinColors.SurfaceElevated
                             ),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN) {
+                                        when (ev.nativeKeyEvent.keyCode) {
+                                            android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                                elFocusManager.moveFocus(FocusDirection.Down)
+                                                true
+                                            }
+                                            android.view.KeyEvent.KEYCODE_DPAD_UP -> {
+                                                elFocusManager.moveFocus(FocusDirection.Up)
+                                                true
+                                            }
+                                            else -> false
+                                        }
+                                    } else false
+                                }
                         )
                         CinefinFilterChip(
                             label = if (s.isEnglish) "Movies" else "Películas",
