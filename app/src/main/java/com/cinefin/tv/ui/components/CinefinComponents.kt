@@ -387,7 +387,6 @@ fun CinefinButton(
         modifier = modifier
             .scale(scale)
             .onFocusChanged { focused = it.isFocused }
-            .focusable(enabled = enabled)
             .clickable(
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
@@ -452,7 +451,6 @@ fun CinefinFilterChip(
             .background(bg)
             .border(if (focused) 2.dp else 1.dp, borderColor, RoundedCornerShape(20.dp))
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

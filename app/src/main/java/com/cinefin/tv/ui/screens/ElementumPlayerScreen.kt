@@ -579,7 +579,17 @@ fun ElementumPlayerScreen(
         }
     }
 
+    val popupFirstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
+    LaunchedEffect(panel) {
+        if (panel != ElPlayerPanel.NONE) {
+            delay(80)
+            runCatching { popupFirstFocus.requestFocus() }
+        } else {
+            delay(60)
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -849,26 +859,33 @@ fun ElementumPlayerScreen(
                             ElPlayerPanel.AUDIO -> {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Text(s.audio, style = MaterialTheme.typography.headlineMedium)
-                                    CinefinButton(s.close, { panel = ElPlayerPanel.NONE }, icon = Icons.Rounded.Close, primary = false)
+                                    CinefinButton(s.close, { panel = ElPlayerPanel.NONE }, icon = Icons.Rounded.Close, primary = false, modifier = if (currentTracks.groups.none { it.type == C.TRACK_TYPE_AUDIO }) Modifier.focusRequester(popupFirstFocus) else Modifier)
                                 }
-                                val audioGroups = currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-                                if (audioGroups.isEmpty()) {
+                                val audioEntries = currentTracks.groups
+                                    .filter { it.type == C.TRACK_TYPE_AUDIO }
+                                    .flatMap { g -> (0 until g.length).map { i -> Triple(g, i, formatReadableTrack(g.getTrackFormat(i), isAudio = true, fallbackIdx = i)) } }
+                                if (audioEntries.isEmpty()) {
                                     Text(if (s.isEnglish) "No alternate audio tracks." else "Sin pistas de audio alternativas.", color = CinefinColors.TextSecondary)
                                 } else {
-                                    Box(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            audioGroups.forEach { g ->
-                                                for (i in 0 until g.length) {
-                                                    val f = g.getTrackFormat(i)
-                                                    val lbl = formatReadableTrack(f, isAudio = true, fallbackIdx = i)
-                                                    CinefinFilterChip(lbl, g.isTrackSelected(i), onClick = {
-                                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                                                            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
-                                                            .build()
-                                                        panel = ElPlayerPanel.NONE
-                                                    })
+                                    LazyColumn(
+                                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        items(audioEntries.size) { idx ->
+                                            val (g, i, lbl) = audioEntries[idx]
+                                            CinefinFilterChip(
+                                                label = lbl,
+                                                selected = g.isTrackSelected(i),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .then(if (idx == 0) Modifier.focusRequester(popupFirstFocus) else Modifier),
+                                                onClick = {
+                                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                                        .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                                                        .build()
+                                                    panel = ElPlayerPanel.NONE
                                                 }
-                                            }
+                                            )
                                         }
                                     }
                                 }
@@ -920,41 +937,52 @@ fun ElementumPlayerScreen(
                                         }
                                     )
                                 }
-                                val textGroups = currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
-                                val textTrackCount = textGroups.sumOf { it.length }
-                                if (textTrackCount > 0) {
+                                val textEntries = currentTracks.groups
+                                    .filter { it.type == C.TRACK_TYPE_TEXT }
+                                    .flatMap { g -> (0 until g.length).map { i -> Triple(g, i, formatReadableTrack(g.getTrackFormat(i), isAudio = false, fallbackIdx = i)) } }
+                                if (textEntries.isNotEmpty()) {
                                     Text(
-                                        text = if (s.isEnglish) "$textTrackCount tracks available (scroll to see all)"
-                                        else "$textTrackCount pistas disponibles (desliza para ver todas)",
+                                        text = if (s.isEnglish) "${textEntries.size} tracks available (use ↑/↓ to scroll)"
+                                        else "${textEntries.size} pistas disponibles (usa ↑/↓ para desplazarte)",
                                         fontSize = 11.sp,
                                         color = CinefinColors.TextMuted
                                     )
                                 }
-                                Box(modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        CinefinFilterChip(if (s.isEnglish) "Off" else "Desactivados", exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT), onClick = {
-                                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                                                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                                                .build()
-                                            activeSubStatus = if (s.isEnglish) "Off" else "Desactivados"
-                                            panel = ElPlayerPanel.NONE
-                                        })
-                                        textGroups.forEach { g ->
-                                            for (i in 0 until g.length) {
-                                                val f = g.getTrackFormat(i)
-                                                val lbl = formatReadableTrack(f, isAudio = false, fallbackIdx = i)
-                                                CinefinFilterChip(lbl, g.isTrackSelected(i), onClick = {
-                                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                                                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                                        .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
-                                                        .build()
-                                                    activeSubStatus = lbl
-                                                    panel = ElPlayerPanel.NONE
-                                                })
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    item(key = "sub_off") {
+                                        CinefinFilterChip(
+                                            label = if (s.isEnglish) "Off" else "Desactivados",
+                                            selected = exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT),
+                                            modifier = Modifier.fillMaxWidth().focusRequester(popupFirstFocus),
+                                            onClick = {
+                                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                                                    .build()
+                                                activeSubStatus = if (s.isEnglish) "Off" else "Desactivados"
+                                                panel = ElPlayerPanel.NONE
                                             }
-                                        }
+                                        )
+                                    }
+                                    items(textEntries.size, key = { idx -> "sub_track_$idx" }) { idx ->
+                                        val (g, i, lbl) = textEntries[idx]
+                                        CinefinFilterChip(
+                                            label = lbl,
+                                            selected = g.isTrackSelected(i),
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onClick = {
+                                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                                    .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                                                    .build()
+                                                activeSubStatus = lbl
+                                                panel = ElPlayerPanel.NONE
+                                            }
+                                        )
                                     }
                                 }
 
@@ -1012,7 +1040,7 @@ fun ElementumPlayerScreen(
                                             focusedContainerColor = CinefinColors.Background,
                                             unfocusedContainerColor = CinefinColors.Background
                                         ),
-                                        modifier = Modifier.weight(1f).onPreviewKeyEvent { ev ->
+                                        modifier = Modifier.weight(1f).focusRequester(popupFirstFocus).onPreviewKeyEvent { ev ->
                                             if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                                                 when (ev.nativeKeyEvent.keyCode) {
                                                     KeyEvent.KEYCODE_DPAD_DOWN -> { fm.moveFocus(FocusDirection.Down); true }

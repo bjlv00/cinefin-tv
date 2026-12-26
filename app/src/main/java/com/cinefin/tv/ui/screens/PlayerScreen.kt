@@ -608,11 +608,18 @@ fun PlayerScreen(
         }
     }
 
+    val drawerFocus = remember { FocusRequester() }
     LaunchedEffect(hudVisible) {
         if (hudVisible) {
             runCatching { playPauseFocus.requestFocus() }
         } else {
             runCatching { rootFocus.requestFocus() }
+        }
+    }
+    LaunchedEffect(panelMode) {
+        if (panelMode != TrackPanelMode.NONE) {
+            delay(80)
+            runCatching { drawerFocus.requestFocus() }
         }
     }
 
@@ -1104,10 +1111,11 @@ fun PlayerScreen(
                                     if (audioTracks.isEmpty()) {
                                         Text("No hay pistas adicionales", color = CinefinColors.TextMuted)
                                     }
-                                    audioTracks.forEach { track ->
+                                    audioTracks.forEachIndexed { idx, track ->
                                         CinefinFilterChip(
                                             label = track.label,
                                             selected = track.selected,
+                                            modifier = if (idx == 0) Modifier.focusRequester(drawerFocus) else Modifier,
                                             onClick = {
                                                 exoPlayer.trackSelectionParameters =
                                                     exoPlayer.trackSelectionParameters.buildUpon()
@@ -1158,6 +1166,7 @@ fun PlayerScreen(
                                         CinefinFilterChip(
                                             label = "Desactivados",
                                             selected = subtitlesDisabled,
+                                            modifier = Modifier.focusRequester(drawerFocus),
                                             onClick = {
                                                 exoPlayer.trackSelectionParameters =
                                                     exoPlayer.trackSelectionParameters.buildUpon()
@@ -1313,6 +1322,7 @@ fun PlayerScreen(
                                         CinefinFilterChip(
                                             label = chLabel,
                                             selected = false,
+                                            modifier = if (idx == 0) Modifier.focusRequester(drawerFocus) else Modifier,
                                             onClick = {
                                                 exoPlayer.seekTo(ch.startPositionMs)
                                                 panelMode = TrackPanelMode.NONE
@@ -1327,6 +1337,7 @@ fun PlayerScreen(
                                         CinefinFilterChip(
                                             label = "Desactivado",
                                             selected = sleepTimerMinutesLeft == null && !sleepAtEndOfMovie,
+                                            modifier = Modifier.focusRequester(drawerFocus),
                                             onClick = {
                                                 sleepTimerMinutesLeft = null
                                                 sleepAtEndOfMovie = false
