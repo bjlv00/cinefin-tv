@@ -83,6 +83,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -229,8 +230,10 @@ fun PlayerScreen(
             .setReadTimeoutMs(30_000)
             .setDefaultRequestProperties(mapOf("Authorization" to authHeader))
 
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+
         ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setSeekBackIncrementMs(sessionSettings.skipBackSeconds * 1000L)
             .setSeekForwardIncrementMs(sessionSettings.skipForwardSeconds * 1000L)
             .build()

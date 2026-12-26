@@ -87,6 +87,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -168,9 +169,11 @@ fun ElementumPlayerScreen(
     var aspectMode by remember { mutableStateOf("fit") } // fit | fill | zoom
 
     val exoPlayer = remember {
-        val factory = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+        val httpFactory = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+        // Wrap with DefaultDataSource so ExoPlayer can read BOTH http(s):// streams AND file:// OpenSubtitles SRT/VTT files
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
         ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
             .apply { playWhenReady = true }
     }
