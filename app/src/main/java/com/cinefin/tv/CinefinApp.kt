@@ -19,7 +19,7 @@ class CinefinApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         preferences = SessionPreferences(this)
-        repository = JellyfinRepository(preferences)
+        repository = JellyfinRepository(preferences, cacheDir)
     }
 
     override fun newImageLoader(): ImageLoader {

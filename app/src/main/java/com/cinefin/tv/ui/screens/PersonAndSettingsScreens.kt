@@ -29,9 +29,11 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,6 +51,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
+import com.cinefin.tv.BuildConfig
+import com.cinefin.tv.data.api.AppReleaseInfo
+import com.cinefin.tv.data.api.GitHubUpdater
 import com.cinefin.tv.data.api.JellyfinRepository
 import com.cinefin.tv.data.model.BaseItemDto
 import com.cinefin.tv.ui.components.CinefinButton
@@ -224,9 +229,15 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val s = LocalStrings.current
+    val scope = rememberCoroutineScope()
     val session by repository.sessionFlow.collectAsState()
     var cacheCleared by remember { mutableStateOf(false) }
     var showLicenseDialog by remember { mutableStateOf(false) }
+    var updateChecking by remember { mutableStateOf(false) }
+    var updateDownloading by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableStateOf(0) }
+    var updateInfo by remember { mutableStateOf<AppReleaseInfo?>(null) }
+    var updateMessage by remember { mutableStateOf<String?>(null) }
 
     Box(modifier = Modifier.fillMaxSize().background(CinefinColors.Background)) {
     Column(
@@ -583,10 +594,156 @@ fun SettingsScreen(
             }
 
             Text(
-                text = "Cinefin TV v1.0.2 · ${if (s.isEnglish) "Open-source nocturnal Jellyfin client" else "Cliente editorial nocturno para Jellyfin"}",
+                text = "Cinefin TV v${BuildConfig.VERSION_NAME} · ${if (s.isEnglish) "Open-source nocturnal Jellyfin client" else "Cliente editorial nocturno para Jellyfin"}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = CinefinColors.TextMuted
             )
+        }
+
+        // 5b. Updates (GitHub Releases)
+        SettingsCard(eyebrow = if (s.isEnglish) "UPDATES" else "ACTUALIZACIONES") {
+            val currentVer = BuildConfig.VERSION_NAME
+            Text(
+                text = if (s.isEnglish) "Installed version: v$currentVer" else "Versión instalada: v$currentVer",
+                style = MaterialTheme.typography.titleMedium,
+                color = CinefinColors.TextPrimary
+            )
+
+            updateInfo?.let { info ->
+                if (info.isNewer) {
+                    Text(
+                        text = if (s.isEnglish) "New version available: ${info.tagName}" else "Nueva versión disponible: ${info.tagName}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = CinefinColors.AccentFocus
+                    )
+                    if (info.releaseNotes.isNotBlank()) {
+                        Text(
+                            text = info.releaseNotes.take(360),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CinefinColors.TextSecondary
+                        )
+                    }
+                } else {
+                    Text(
+                        text = if (s.isEnglish) "You are up to date (${info.tagName})." else "Ya tienes la última versión (${info.tagName}).",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = CinefinColors.Accent
+                    )
+                }
+            }
+
+            if (updateDownloading) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = if (s.isEnglish) "Downloading APK… $updateProgress%" else "Descargando APK… $updateProgress%",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = CinefinColors.AccentFocus
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .background(CinefinColors.SurfaceHighlight, RoundedCornerShape(3.dp))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth((updateProgress / 100f).coerceIn(0.02f, 1f))
+                                .height(6.dp)
+                                .background(CinefinColors.Accent, RoundedCornerShape(3.dp))
+                        )
+                    }
+                }
+            }
+
+            updateMessage?.let { msg ->
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CinefinColors.TextSecondary
+                )
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CinefinButton(
+                    text = if (updateChecking) {
+                        if (s.isEnglish) "Checking…" else "Comprobando…"
+                    } else {
+                        if (s.isEnglish) "Check for updates" else "Buscar actualizaciones"
+                    },
+                    icon = Icons.Rounded.SystemUpdate,
+                    primary = false,
+                    enabled = !updateChecking && !updateDownloading,
+                    onClick = {
+                        updateChecking = true
+                        updateMessage = null
+                        scope.launch {
+                            GitHubUpdater.checkLatestRelease(currentVer)
+                                .onSuccess { info ->
+                                    updateInfo = info
+                                    if (info.isNewer && info.apkUrl == null) {
+                                        updateMessage = if (s.isEnglish) {
+                                            "Release found, but no APK asset attached."
+                                        } else {
+                                            "Versión encontrada, pero sin archivo APK adjunto."
+                                        }
+                                    }
+                                }
+                                .onFailure { err ->
+                                    updateMessage = (if (s.isEnglish) "Error checking updates: " else "Error al comprobar actualizaciones: ") + (err.message ?: "")
+                                }
+                            updateChecking = false
+                        }
+                    }
+                )
+
+                val availableApk = updateInfo?.takeIf { it.isNewer && !it.apkUrl.isNullOrBlank() }
+                if (availableApk != null) {
+                    CinefinButton(
+                        text = if (updateDownloading) {
+                            if (s.isEnglish) "Downloading…" else "Descargando…"
+                        } else {
+                            val mb = if (availableApk.apkSizeBytes > 0) " (${"%.1f".format(availableApk.apkSizeBytes / 1_048_576.0)} MB)" else ""
+                            (if (s.isEnglish) "Download & install" else "Descargar e instalar") + mb
+                        },
+                        icon = Icons.Rounded.Download,
+                        primary = true,
+                        enabled = !updateDownloading,
+                        onClick = {
+                            val url = availableApk.apkUrl ?: return@CinefinButton
+                            updateDownloading = true
+                            updateProgress = 0
+                            updateMessage = null
+                            scope.launch {
+                                GitHubUpdater.downloadApk(
+                                    context = context,
+                                    apkUrl = url,
+                                    fileName = "Cinefin-TV-${availableApk.version}.apk",
+                                    onProgress = { pct -> updateProgress = pct }
+                                ).onSuccess { apkFile ->
+                                    val launched = runCatching { GitHubUpdater.launchInstaller(context, apkFile) }
+                                        .getOrElse {
+                                            updateMessage = (if (s.isEnglish) "Could not launch installer: " else "No se pudo abrir el instalador: ") + (it.message ?: "")
+                                            true
+                                        }
+                                    if (!launched) {
+                                        updateMessage = if (s.isEnglish) {
+                                            "Allow installing unknown apps for Cinefin TV and tap Download & install again."
+                                        } else {
+                                            "Autoriza instalar apps desconocidas para Cinefin TV y vuelve a pulsar Descargar e instalar."
+                                        }
+                                    }
+                                }.onFailure { err ->
+                                    updateMessage = (if (s.isEnglish) "Download error: " else "Error de descarga: ") + (err.message ?: "")
+                                }
+                                updateDownloading = false
+                            }
+                        }
+                    )
+                }
+            }
         }
 
         // 6. License & Open Source

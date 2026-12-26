@@ -72,6 +72,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -99,7 +102,9 @@ import com.cinefin.tv.ui.components.CinefinFilterChip
 import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.navigation.AudioMode
 import com.cinefin.tv.ui.theme.CinefinColors
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -476,12 +481,27 @@ fun PlayerScreen(
     fun reportStopAndExit() {
         val currentPlan = plan
         val posTicks = exoPlayer.currentPosition.coerceAtLeast(0L) * 10_000L
-        scope.launch {
-            if (currentPlan != null) {
-                repository.reportPlaybackStopped(currentPlan, itemId, posTicks)
+        exoPlayer.playWhenReady = false
+        exoPlayer.pause()
+        exoPlayer.stop()
+        if (currentPlan != null) {
+            CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+                runCatching { repository.reportPlaybackStopped(currentPlan, itemId, posTicks) }
             }
         }
         onExit()
+    }
+
+    // Stop playback cleanly when the user leaves the app (e.g. pressing OS Home button)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, exoPlayer) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                reportStopAndExit()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     fun handleBackAction() {

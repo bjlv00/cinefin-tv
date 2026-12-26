@@ -22,14 +22,19 @@ import com.cinefin.tv.data.model.defaultTvDeviceProfile
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import java.io.File
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
+@Serializable
 data class HomeFeedData(
     val heroItems: List<BaseItemDto>,
     val resumeItems: List<BaseItemDto>,
@@ -92,7 +97,30 @@ data class ExternalSubtitleTrack(
     val mimeType: String
 )
 
-class JellyfinRepository(val prefs: SessionPreferences) {
+class JellyfinRepository(
+    val prefs: SessionPreferences,
+    private val cacheDir: File? = null
+) {
+
+    private fun homeCacheFile(): File? {
+        val dir = cacheDir ?: return null
+        val uid = session.userId.ifBlank { return null }
+        val safeUid = uid.filter { it.isLetterOrDigit() }.take(16)
+        return File(dir, "home_feed_cache_$safeUid.json")
+    }
+
+    fun loadCachedHomeFeed(): HomeFeedData? = runCatching {
+        val file = homeCacheFile() ?: return@runCatching null
+        if (!file.exists()) return@runCatching null
+        json.decodeFromString<HomeFeedData>(file.readText())
+    }.getOrNull()
+
+    private fun saveHomeFeedCache(feed: HomeFeedData) {
+        runCatching {
+            val file = homeCacheFile() ?: return
+            file.writeText(json.encodeToString(feed))
+        }
+    }
 
     val sessionFlow: StateFlow<SessionState> = prefs.state
     val session: SessionState get() = prefs.current
@@ -586,7 +614,7 @@ class JellyfinRepository(val prefs: SessionPreferences) {
                 festivalItems = festivalItems,
                 hiddenGems = hiddenGems,
                 watchlistItems = watchlistItems
-            )
+            ).also { saveHomeFeedCache(it) }
         }
     }
 

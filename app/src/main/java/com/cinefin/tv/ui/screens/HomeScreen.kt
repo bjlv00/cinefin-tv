@@ -72,18 +72,18 @@ fun HomeScreen(
 ) {
     val scope = rememberCoroutineScope()
     val s = LocalStrings.current
-    var feed by remember { mutableStateOf<HomeFeedData?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
+    var feed by remember { mutableStateOf<HomeFeedData?>(repository.loadCachedHomeFeed()) }
+    var isLoading by remember { mutableStateOf(feed == null) }
     var error by remember { mutableStateOf<String?>(null) }
     var heroIndex by remember { mutableIntStateOf(0) }
 
     fun load() {
-        isLoading = true
+        if (feed == null) isLoading = true
         error = null
         scope.launch {
             repository.getHomeFeed()
                 .onSuccess { feed = it }
-                .onFailure { error = it.message ?: "No se pudo cargar tu videoteca" }
+                .onFailure { if (feed == null) error = it.message ?: "No se pudo cargar tu videoteca" }
             isLoading = false
         }
     }
