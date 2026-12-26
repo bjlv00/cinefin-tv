@@ -214,6 +214,8 @@ private fun CinefinRoot(
             streamName = current.streamName,
             preferredSubLang = session.preferredSubtitleLang,
             subtitleStyle = session.subtitleStyle,
+            subtitleSizeSp = session.subtitleSizeSp,
+            onSubtitleSizeChange = { size -> repository.prefs.updatePlayerSettings(subtitleSizeSp = size) },
             onExit = { navigator.pop() }
         )
         return@CompositionLocalProvider
@@ -387,6 +389,8 @@ private fun CinefinRoot(
                         )
                         TopTab.ELEMENTUM -> ElementumScreen(
                             config = elementumConfig,
+                            favorites = remember(session.elementumFavoritesJson) { repository.prefs.getElementumFavorites() },
+                            onToggleFavorite = { repository.prefs.toggleElementumFavorite(it) },
                             onPlayStream = { title, uri, type, tmdbId, season, episode, streamName ->
                                 navigator.navigate(
                                     AppDestination.ElementumPlayer(

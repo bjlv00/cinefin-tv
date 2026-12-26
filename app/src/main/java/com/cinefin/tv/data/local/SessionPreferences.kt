@@ -52,7 +52,8 @@ data class SessionState(
     val elementumEnabled: Boolean = false,
     val elementumUrl: String = "",
     val elementumUsername: String = "",
-    val elementumPassword: String = ""
+    val elementumPassword: String = "",
+    val elementumFavoritesJson: String = "[]"
 ) {
     val isAuthenticated: Boolean
         get() = serverUrl.isNotBlank() && accessToken.isNotBlank() && userId.isNotBlank()
@@ -140,7 +141,8 @@ class SessionPreferences(context: Context) {
             elementumEnabled = prefs.getBoolean(KEY_ELEMENTUM_ENABLED, false),
             elementumUrl = prefs.getString(KEY_ELEMENTUM_URL, "") ?: "",
             elementumUsername = prefs.getString(KEY_ELEMENTUM_USER, "") ?: "",
-            elementumPassword = prefs.getString(KEY_ELEMENTUM_PASS, "") ?: ""
+            elementumPassword = prefs.getString(KEY_ELEMENTUM_PASS, "") ?: "",
+            elementumFavoritesJson = prefs.getString(KEY_ELEMENTUM_FAVORITES, "[]") ?: "[]"
         )
     }
 
@@ -252,6 +254,63 @@ class SessionPreferences(context: Context) {
         _state.value = readState()
     }
 
+    fun getElementumFavorites(): List<com.cinefin.tv.data.api.ElementumMediaItem> {
+        val raw = prefs.getString(KEY_ELEMENTUM_FAVORITES, "[]") ?: "[]"
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optInt("tmdbId", 0)
+                val title = o.optString("title", "")
+                if (id <= 0 || title.isBlank()) null
+                else com.cinefin.tv.data.api.ElementumMediaItem(
+                    tmdbId = id,
+                    type = o.optString("type", "movie"),
+                    title = title,
+                    year = o.optInt("year", 0).takeIf { it > 0 },
+                    overview = o.optString("overview", "").takeIf { it.isNotBlank() },
+                    rating = o.optDouble("rating", 0.0).toFloat().takeIf { it > 0f },
+                    posterUrl = o.optString("posterUrl", "").takeIf { it.isNotBlank() },
+                    backdropUrl = o.optString("backdropUrl", "").takeIf { it.isNotBlank() }
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun isElementumFavorite(type: String, tmdbId: Int): Boolean {
+        return getElementumFavorites().any { it.type == type && it.tmdbId == tmdbId }
+    }
+
+    fun toggleElementumFavorite(item: com.cinefin.tv.data.api.ElementumMediaItem): Boolean {
+        val list = getElementumFavorites().toMutableList()
+        val existingIdx = list.indexOfFirst { it.type == item.type && it.tmdbId == item.tmdbId }
+        val added = if (existingIdx >= 0) {
+            list.removeAt(existingIdx)
+            false
+        } else {
+            list.add(0, item)
+            true
+        }
+        val arr = JSONArray()
+        list.forEach { m ->
+            arr.put(
+                JSONObject().apply {
+                    put("tmdbId", m.tmdbId)
+                    put("type", m.type)
+                    put("title", m.title)
+                    put("year", m.year ?: 0)
+                    put("overview", m.overview ?: "")
+                    put("rating", (m.rating ?: 0f).toDouble())
+                    put("posterUrl", m.posterUrl ?: "")
+                    put("backdropUrl", m.backdropUrl ?: "")
+                }
+            )
+        }
+        prefs.edit().putString(KEY_ELEMENTUM_FAVORITES, arr.toString()).apply()
+        _state.value = readState()
+        return added
+    }
+
     fun clearSession(keepServerUrl: Boolean = true, removeFromSaved: Boolean = false) {
         val currentUser = current.userId
         val currentServer = current.serverUrl
@@ -302,5 +361,6 @@ class SessionPreferences(context: Context) {
         private const val KEY_ELEMENTUM_URL = "elementum_url"
         private const val KEY_ELEMENTUM_USER = "elementum_user"
         private const val KEY_ELEMENTUM_PASS = "elementum_pass"
+        private const val KEY_ELEMENTUM_FAVORITES = "elementum_favorites"
     }
 }

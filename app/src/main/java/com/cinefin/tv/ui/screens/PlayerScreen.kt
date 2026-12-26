@@ -734,6 +734,9 @@ fun PlayerScreen(
                     }
                 }
             },
+            update = { pv ->
+                pv.subtitleView?.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, sessionSettings.subtitleSizeSp)
+            },
             modifier = Modifier.fillMaxSize()
         )
 
@@ -1117,6 +1120,39 @@ fun PlayerScreen(
                                 }
                                 TrackPanelMode.SUBTITLES -> {
                                     Text("SUBTÍTULOS", style = MaterialTheme.typography.labelSmall, color = CinefinColors.Accent)
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Tamaño:",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = CinefinColors.TextSecondary
+                                        )
+                                        CinefinButton(
+                                            text = "A-",
+                                            primary = false,
+                                            onClick = {
+                                                val next = (sessionSettings.subtitleSizeSp - 2f).coerceAtLeast(14f)
+                                                repository.prefs.updatePlayerSettings(subtitleSizeSp = next)
+                                                bumpHud()
+                                            }
+                                        )
+                                        Text(
+                                            text = "${sessionSettings.subtitleSizeSp.toInt()} sp",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = CinefinColors.AccentFocus
+                                        )
+                                        CinefinButton(
+                                            text = "A+",
+                                            primary = false,
+                                            onClick = {
+                                                val next = (sessionSettings.subtitleSizeSp + 2f).coerceAtMost(36f)
+                                                repository.prefs.updatePlayerSettings(subtitleSizeSp = next)
+                                                bumpHud()
+                                            }
+                                        )
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         CinefinFilterChip(
                                             label = "Desactivados",

@@ -128,6 +128,8 @@ fun ElementumPlayerScreen(
     streamName: String? = null,
     preferredSubLang: String = "spa",
     subtitleStyle: String = "shadow",
+    subtitleSizeSp: Float = 22f,
+    onSubtitleSizeChange: (Float) -> Unit = {},
     onExit: () -> Unit
 ) {
     val s = LocalStrings.current
@@ -167,6 +169,7 @@ fun ElementumPlayerScreen(
     var autoHashChecked by remember { mutableStateOf(false) }
     var playbackSpeed by remember { mutableStateOf(1f) }
     var aspectMode by remember { mutableStateOf("fit") } // fit | fill | zoom
+    var liveSubSizeSp by remember(subtitleSizeSp) { mutableStateOf(subtitleSizeSp.coerceIn(14f, 36f)) }
 
     val exoPlayer = remember {
         val httpFactory = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
@@ -642,7 +645,7 @@ fun ElementumPlayerScreen(
                                     Typeface.DEFAULT_BOLD
                                 )
                             )
-                            setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+                            setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, liveSubSizeSp)
                             setBottomPaddingFraction(0.08f)
                             visibility = android.view.View.VISIBLE
                         }
@@ -654,6 +657,7 @@ fun ElementumPlayerScreen(
                         "zoom" -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                         else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                     }
+                    view.subtitleView?.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, liveSubSizeSp)
                 },
                 modifier = Modifier.fillMaxSize()
             )
@@ -871,6 +875,40 @@ fun ElementumPlayerScreen(
                                         text = "${if (s.isEnglish) "Active" else "Activa"}: $status",
                                         fontSize = 12.sp,
                                         color = CinefinColors.AccentFocus
+                                    )
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (s.isEnglish) "Size:" else "Tamaño:",
+                                        fontSize = 13.sp,
+                                        color = CinefinColors.TextSecondary
+                                    )
+                                    CinefinButton(
+                                        text = "A-",
+                                        primary = false,
+                                        onClick = {
+                                            val next = (liveSubSizeSp - 2f).coerceAtLeast(14f)
+                                            liveSubSizeSp = next
+                                            onSubtitleSizeChange(next)
+                                        }
+                                    )
+                                    Text(
+                                        text = "${liveSubSizeSp.toInt()} sp",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = CinefinColors.AccentFocus
+                                    )
+                                    CinefinButton(
+                                        text = "A+",
+                                        primary = false,
+                                        onClick = {
+                                            val next = (liveSubSizeSp + 2f).coerceAtMost(36f)
+                                            liveSubSizeSp = next
+                                            onSubtitleSizeChange(next)
+                                        }
                                     )
                                 }
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

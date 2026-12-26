@@ -41,6 +41,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -98,12 +100,14 @@ import com.cinefin.tv.ui.theme.CinefinColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class ElementumTab { DISCOVER, SEARCH, QUEUE }
+private enum class ElementumTab { DISCOVER, SEARCH, FAVORITES, QUEUE }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ElementumScreen(
     config: ElementumConfig,
+    favorites: List<ElementumMediaItem> = emptyList(),
+    onToggleFavorite: (ElementumMediaItem) -> Unit = {},
     onPlayStream: (
         title: String,
         uri: String,
@@ -233,6 +237,11 @@ fun ElementumScreen(
                         label = if (s.isEnglish) "Search" else "Buscar",
                         selected = activeTab == ElementumTab.SEARCH,
                         onClick = { activeTab = ElementumTab.SEARCH }
+                    )
+                    CinefinFilterChip(
+                        label = if (s.isEnglish) "Favorites" else "Favoritos",
+                        selected = activeTab == ElementumTab.FAVORITES,
+                        onClick = { activeTab = ElementumTab.FAVORITES }
                     )
                     CinefinFilterChip(
                         label = if (s.isEnglish) "Queue" else "Cola",
@@ -369,6 +378,20 @@ fun ElementumScreen(
                     }
                 }
 
+                ElementumTab.FAVORITES -> {
+                    if (favorites.isEmpty()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = if (s.isEnglish) "No Elementum favorites yet. Open a title and tap Favorite."
+                                else "Aún no tienes favoritos en Elementum. Abre una ficha y pulsa Favorito.",
+                                color = CinefinColors.TextSecondary
+                            )
+                        }
+                    } else {
+                        ElementumGrid(favorites) { selectedItem = it }
+                    }
+                }
+
                 ElementumTab.QUEUE -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         CinefinButton(
@@ -488,10 +511,13 @@ fun ElementumScreen(
 
         // Stream selector overlay when an item is clicked
         selectedItem?.let { item ->
+            val isFav = favorites.any { it.type == item.type && it.tmdbId == item.tmdbId }
             ElementumStreamSelectorOverlay(
                 item = item,
                 config = config,
                 lang = lang,
+                isFavorite = isFav,
+                onToggleFavorite = { onToggleFavorite(item) },
                 onDismiss = { selectedItem = null },
                 onSelectStream = { stream, season, episode ->
                     selectedItem = null
@@ -596,6 +622,8 @@ private fun ElementumStreamSelectorOverlay(
     item: ElementumMediaItem,
     config: ElementumConfig,
     lang: String,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
     onDismiss: () -> Unit,
     onSelectStream: (ElementumStream, Int?, Int?) -> Unit
 ) {
@@ -690,7 +718,15 @@ private fun ElementumStreamSelectorOverlay(
                             Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    CinefinButton(text = s.close, icon = Icons.Rounded.Close, primary = false, onClick = onDismiss)
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CinefinButton(text = s.close, icon = Icons.Rounded.Close, primary = false, onClick = onDismiss)
+                        CinefinButton(
+                            text = if (isFavorite) s.inFavorites else s.favorite,
+                            icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            primary = isFavorite,
+                            onClick = onToggleFavorite
+                        )
+                    }
                 }
 
                 if (item.type == "show" && seasons.isNotEmpty()) {
