@@ -161,12 +161,14 @@ fun ElementumScreen(
     var queueError by remember { mutableStateOf<String?>(null) }
     var queueRefreshTick by remember { mutableIntStateOf(0) }
 
-    fun currentDiscoverPair(): Pair<String, String> = when (discoverFilter) {
-        "movies_trending" -> "movies" to "trending"
-        "movies_top" -> "movies" to "top_rated"
-        "shows_popular" -> "shows" to "popular"
-        "shows_on_air" -> "shows" to "on_the_air"
-        else -> "movies" to "popular"
+    fun currentDiscoverParams(): Triple<String, String, Int?> = when (discoverFilter) {
+        "movies_trending" -> Triple("movies", "trending", null)
+        "movies_top" -> Triple("movies", "top_rated", null)
+        "movies_docs" -> Triple("movies", "by_genre", 99)
+        "shows_popular" -> Triple("shows", "popular", null)
+        "shows_on_air" -> Triple("shows", "on_the_air", null)
+        "shows_docs" -> Triple("shows", "by_genre", 99)
+        else -> Triple("movies", "popular", null)
     }
 
     fun loadDiscover(reset: Boolean = true) {
@@ -183,10 +185,10 @@ fun ElementumScreen(
         } else {
             discoverLoadingMore = true
         }
-        val (media, list) = currentDiscoverPair()
+        val (media, list, genre) = currentDiscoverParams()
         scope.launch {
             if (reset) runCatching { discoverGridState.scrollToItem(0) }
-            ElementumClient.getListPage(config, media, list, lang = lang, page = targetPage)
+            ElementumClient.getListPage(config, media, list, lang = lang, page = targetPage, genre = genre)
                 .onSuccess { pageRes ->
                     if (gen != discoverGen) return@onSuccess
                     val existingKeys = if (reset) HashSet<String>() else discoverItems.mapTo(HashSet()) { "${it.type}-${it.tmdbId}" }
@@ -345,6 +347,11 @@ fun ElementumScreen(
                             onClick = { discoverFilter = "movies_top" }
                         )
                         CinefinFilterChip(
+                            label = if (s.isEnglish) "Documentaries" else "Documentales",
+                            selected = discoverFilter == "movies_docs",
+                            onClick = { discoverFilter = "movies_docs" }
+                        )
+                        CinefinFilterChip(
                             label = if (s.isEnglish) "Popular series" else "Series populares",
                             selected = discoverFilter == "shows_popular",
                             onClick = { discoverFilter = "shows_popular" }
@@ -353,6 +360,11 @@ fun ElementumScreen(
                             label = if (s.isEnglish) "On the air" else "En emisión",
                             selected = discoverFilter == "shows_on_air",
                             onClick = { discoverFilter = "shows_on_air" }
+                        )
+                        CinefinFilterChip(
+                            label = if (s.isEnglish) "Docuseries" else "Docuseries",
+                            selected = discoverFilter == "shows_docs",
+                            onClick = { discoverFilter = "shows_docs" }
                         )
                     }
 

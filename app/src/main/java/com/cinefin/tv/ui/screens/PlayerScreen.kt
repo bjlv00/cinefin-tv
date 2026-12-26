@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -1089,8 +1090,8 @@ fun PlayerScreen(
                     if (panelMode != TrackPanelMode.NONE) {
                         Column(
                             modifier = Modifier
-                                .fillMaxWidth(0.62f)
-                                .height(220.dp)
+                                .fillMaxWidth(0.72f)
+                                .heightIn(max = 300.dp)
                                 .background(CinefinColors.Surface.copy(alpha = 0.96f), RoundedCornerShape(10.dp))
                                 .border(1.dp, CinefinColors.Border, RoundedCornerShape(10.dp))
                                 .padding(16.dp)

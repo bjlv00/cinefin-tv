@@ -261,13 +261,15 @@ object ElementumClient {
     suspend fun getListPage(
         cfg: ElementumConfig,
         media: String, // "movies" | "shows"
-        list: String,  // "popular" | "trending" | "top_rated" | "on_the_air"
+        list: String,  // "popular" | "trending" | "top_rated" | "on_the_air" | "by_genre"
         lang: String = "es",
         page: Int = 1,
-        limit: Int = 28
+        limit: Int = 28,
+        genre: Int? = null
     ): Result<ElementumMediaPage> {
         val fallbackType = if (media == "shows") "show" else "movie"
-        return getJson(cfg, "/$media/lists/$list?page=$page&limit=$limit&lang=$lang").mapCatching { body ->
+        val genreParam = if (genre != null && genre > 0) "&genre=$genre" else ""
+        return getJson(cfg, "/$media/lists/$list?page=$page&limit=$limit&lang=$lang$genreParam").mapCatching { body ->
             val arr = extractItemsArray(body)
             val parsed = (0 until arr.length()).mapNotNull { i ->
                 arr.optJSONObject(i)?.let { parseMediaItem(it, fallbackType) }

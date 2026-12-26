@@ -29,12 +29,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
@@ -828,8 +831,12 @@ fun ElementumPlayerScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
-                    modifier = Modifier.fillMaxWidth(if (panel == ElPlayerPanel.OS_SEARCH) 0.88f else 0.64f)
-                        .then(if (panel == ElPlayerPanel.OS_SEARCH) Modifier.fillMaxHeight(0.88f) else Modifier),
+                    modifier = Modifier
+                        .fillMaxWidth(if (panel == ElPlayerPanel.OS_SEARCH) 0.88f else 0.72f)
+                        .then(
+                            if (panel == ElPlayerPanel.OS_SEARCH) Modifier.fillMaxHeight(0.88f)
+                            else Modifier.heightIn(max = 520.dp)
+                        ),
                     shape = RoundedCornerShape(14.dp),
                     color = CinefinColors.Surface,
                     border = BorderStroke(1.dp, CinefinColors.Border)
@@ -848,17 +855,19 @@ fun ElementumPlayerScreen(
                                 if (audioGroups.isEmpty()) {
                                     Text(if (s.isEnglish) "No alternate audio tracks." else "Sin pistas de audio alternativas.", color = CinefinColors.TextSecondary)
                                 } else {
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        audioGroups.forEach { g ->
-                                            for (i in 0 until g.length) {
-                                                val f = g.getTrackFormat(i)
-                                                val lbl = formatReadableTrack(f, isAudio = true, fallbackIdx = i)
-                                                CinefinFilterChip(lbl, g.isTrackSelected(i), onClick = {
-                                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                                                        .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
-                                                        .build()
-                                                    panel = ElPlayerPanel.NONE
-                                                })
+                                    Box(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            audioGroups.forEach { g ->
+                                                for (i in 0 until g.length) {
+                                                    val f = g.getTrackFormat(i)
+                                                    val lbl = formatReadableTrack(f, isAudio = true, fallbackIdx = i)
+                                                    CinefinFilterChip(lbl, g.isTrackSelected(i), onClick = {
+                                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                                            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                                                            .build()
+                                                        panel = ElPlayerPanel.NONE
+                                                    })
+                                                }
                                             }
                                         }
                                     }
@@ -911,28 +920,40 @@ fun ElementumPlayerScreen(
                                         }
                                     )
                                 }
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    CinefinFilterChip(if (s.isEnglish) "Off" else "Desactivados", exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT), onClick = {
-                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                                            .build()
-                                        activeSubStatus = if (s.isEnglish) "Off" else "Desactivados"
-                                        panel = ElPlayerPanel.NONE
-                                    })
-                                    currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.forEach { g ->
-                                        for (i in 0 until g.length) {
-                                            val f = g.getTrackFormat(i)
-                                            val lbl = formatReadableTrack(f, isAudio = false, fallbackIdx = i)
-                                            CinefinFilterChip(lbl, g.isTrackSelected(i), onClick = {
-                                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                                                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                                    .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
-                                                    .build()
-                                                activeSubStatus = lbl
-                                                panel = ElPlayerPanel.NONE
-                                            })
+                                val textGroups = currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+                                val textTrackCount = textGroups.sumOf { it.length }
+                                if (textTrackCount > 0) {
+                                    Text(
+                                        text = if (s.isEnglish) "$textTrackCount tracks available (scroll to see all)"
+                                        else "$textTrackCount pistas disponibles (desliza para ver todas)",
+                                        fontSize = 11.sp,
+                                        color = CinefinColors.TextMuted
+                                    )
+                                }
+                                Box(modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        CinefinFilterChip(if (s.isEnglish) "Off" else "Desactivados", exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT), onClick = {
+                                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                                                .build()
+                                            activeSubStatus = if (s.isEnglish) "Off" else "Desactivados"
+                                            panel = ElPlayerPanel.NONE
+                                        })
+                                        textGroups.forEach { g ->
+                                            for (i in 0 until g.length) {
+                                                val f = g.getTrackFormat(i)
+                                                val lbl = formatReadableTrack(f, isAudio = false, fallbackIdx = i)
+                                                CinefinFilterChip(lbl, g.isTrackSelected(i), onClick = {
+                                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                                        .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                                                        .build()
+                                                    activeSubStatus = lbl
+                                                    panel = ElPlayerPanel.NONE
+                                                })
+                                            }
                                         }
                                     }
                                 }
