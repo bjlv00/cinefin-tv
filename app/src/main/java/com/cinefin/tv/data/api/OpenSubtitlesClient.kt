@@ -130,7 +130,7 @@ object OpenSubtitlesClient {
                 isExactHashMatch = hashMatch,
                 isExactReleaseMatch = relMatch
             )
-        }.sortedWith(
+        }.distinctBy { it.id }.sortedWith(
             compareByDescending<OpenSubtitleResult> { it.isExactHashMatch }
                 .thenByDescending { it.isExactReleaseMatch }
                 .thenByDescending { it.downloads }

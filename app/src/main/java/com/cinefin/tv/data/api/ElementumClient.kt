@@ -206,19 +206,21 @@ object ElementumClient {
         }
 
         val images = j.optJSONObject("images")
-        val poster = j.optString("poster", "").takeIf { it.startsWith("http") }
+        val rawPoster = j.optString("poster", "").takeIf { it.startsWith("http") }
             ?: j.optString("poster_url", "").takeIf { it.startsWith("http") }
             ?: images?.optString("poster")?.takeIf { it.startsWith("http") }
             ?: j.optString("poster_path", "").takeIf { it.isNotBlank() }?.let {
                 if (it.startsWith("http")) it else "https://image.tmdb.org/t/p/w342$it"
             }
+        val poster = rawPoster?.replace(Regex("image\\.tmdb\\.org/t/p/(original|w[0-9]+)"), "image.tmdb.org/t/p/w342")
 
-        val backdrop = j.optString("backdrop", "").takeIf { it.startsWith("http") }
+        val rawBackdrop = j.optString("backdrop", "").takeIf { it.startsWith("http") }
             ?: j.optString("backdrop_url", "").takeIf { it.startsWith("http") }
             ?: images?.optString("fanart")?.takeIf { it.startsWith("http") }
             ?: j.optString("backdrop_path", "").takeIf { it.isNotBlank() }?.let {
                 if (it.startsWith("http")) it else "https://image.tmdb.org/t/p/w780$it"
             }
+        val backdrop = rawBackdrop?.replace(Regex("image\\.tmdb\\.org/t/p/(original|w1280)"), "image.tmdb.org/t/p/w780")
 
         val vote = j.optDouble("rating", j.optDouble("vote_average", 0.0))
         val stateObj = j.optJSONObject("state")
@@ -260,7 +262,7 @@ object ElementumClient {
             val arr = extractItemsArray(body)
             (0 until arr.length()).mapNotNull { i ->
                 arr.optJSONObject(i)?.let { parseMediaItem(it, fallbackType) }
-            }
+            }.distinctBy { "${it.type}-${it.tmdbId}" }
         }
     }
 
@@ -275,7 +277,7 @@ object ElementumClient {
             val arr = extractItemsArray(body)
             (0 until arr.length()).mapNotNull { i ->
                 arr.optJSONObject(i)?.let { parseMediaItem(it, type) }
-            }
+            }.distinctBy { "${it.type}-${it.tmdbId}" }
         }
     }
 
@@ -310,7 +312,7 @@ object ElementumClient {
                     overview = e.optString("overview", "").takeIf { it.isNotBlank() },
                     watched = e.optJSONObject("state")?.optBoolean("watched", false) ?: false
                 )
-            }
+            }.distinctBy { "${it.season}-${it.episode}" }
         }
 
     private fun parseStreams(body: String): List<ElementumStream> {

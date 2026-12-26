@@ -29,7 +29,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -69,6 +71,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -77,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.cinefin.tv.data.api.ElementumClient
 import com.cinefin.tv.data.api.ElementumConfig
 import com.cinefin.tv.data.api.ElementumEpisode
@@ -391,7 +395,7 @@ fun ElementumScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             contentPadding = PaddingValues(bottom = 24.dp)
                         ) {
-                            items(torrents, key = { it.infoHash }) { tor ->
+                            itemsIndexed(torrents, key = { idx, it -> "${it.infoHash}-$idx" }) { _, tor ->
                                 val isPaused = tor.status.contains("pause", ignoreCase = true)
                                 Column(
                                     modifier = Modifier
@@ -514,20 +518,20 @@ private fun ElementumGrid(
     items: List<ElementumMediaItem>,
     onSelect: (ElementumMediaItem) -> Unit
 ) {
+    val context = LocalContext.current
     LazyVerticalGrid(
         columns = GridCells.Adaptive(146.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
         contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp)
     ) {
-        items(items, key = { "${it.type}-${it.tmdbId}" }) { item ->
+        itemsIndexed(items, key = { idx, it -> "${it.type}-${it.tmdbId}-$idx" }) { _, item ->
             var focused by remember { mutableStateOf(false) }
             val scale by animateFloatAsState(if (focused) 1.05f else 1f, tween(130), label = "elCard")
             Column(
                 modifier = Modifier
                     .graphicsLayer { scaleX = scale; scaleY = scale }
                     .onFocusChanged { focused = it.isFocused }
-                    .focusable()
                     .clickable { onSelect(item) }
             ) {
                 Box(
@@ -543,8 +547,15 @@ private fun ElementumGrid(
                         )
                 ) {
                     if (item.posterUrl != null) {
+                        val req = remember(item.posterUrl) {
+                            ImageRequest.Builder(context)
+                                .data(item.posterUrl)
+                                .size(342, 513)
+                                .crossfade(false)
+                                .build()
+                        }
                         AsyncImage(
-                            model = item.posterUrl,
+                            model = req,
                             contentDescription = item.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -703,7 +714,7 @@ private fun ElementumStreamSelectorOverlay(
                     }
                     if (episodes.isNotEmpty()) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(episodes, key = { it.episode }) { ep ->
+                            itemsIndexed(episodes, key = { idx, it -> "${it.season}-${it.episode}-$idx" }) { _, ep ->
                                 CinefinFilterChip(
                                     label = "E${ep.episode} · ${ep.title.take(18)}",
                                     selected = selectedEpisode == ep.episode,
