@@ -573,16 +573,23 @@ fun ElementumPlayerScreen(
                             b.clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                             changed = true
                         } else if (!savedSubLang.isNullOrBlank() && targetSub.isNotBlank()) {
-                            outerSub@ for (g in tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }) {
-                                for (i in 0 until g.length) {
-                                    val fl = (g.getTrackFormat(i).language ?: "").lowercase()
-                                    if (fl.startsWith(targetSub) || (targetSub == "sp" && fl.startsWith("es")) || (targetSub == "es" && fl.startsWith("sp"))) {
-                                        b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
-                                        changed = true
-                                        break@outerSub
-                                    }
-                                }
+                            val textCandidates = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+                                .flatMap { g -> (0 until g.length).map { i -> g to i } }
+                            val isForcedFmt: (androidx.media3.common.Format) -> Boolean = { f ->
+                                val lbl = (f.label ?: "").lowercase()
+                                (f.selectionFlags and C.SELECTION_FLAG_FORCED) != 0 ||
+                                    lbl.contains("forced") || lbl.contains("forzad") || lbl.contains("signs") || lbl.contains("songs")
+                            }
+                            val matchesTarget: (androidx.media3.common.Format) -> Boolean = { f ->
+                                val fl = (f.language ?: "").lowercase()
+                                fl.startsWith(targetSub) || (targetSub == "sp" && fl.startsWith("es")) || (targetSub == "es" && fl.startsWith("sp"))
+                            }
+                            val chosen = textCandidates.firstOrNull { (g, i) -> val f = g.getTrackFormat(i); !isForcedFmt(f) && matchesTarget(f) }
+                                ?: textCandidates.firstOrNull { (g, i) -> matchesTarget(g.getTrackFormat(i)) }
+                            if (chosen != null) {
+                                b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                    .setOverrideForType(TrackSelectionOverride(chosen.first.mediaTrackGroup, chosen.second))
+                                changed = true
                             }
                         }
                         if (changed) exoPlayer.trackSelectionParameters = b.build()

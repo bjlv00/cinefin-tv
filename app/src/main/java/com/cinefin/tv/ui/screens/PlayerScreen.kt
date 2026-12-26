@@ -147,13 +147,26 @@ private fun isSpanishTrack(language: String?, label: String?): Boolean {
         lbl.contains("latino")
 }
 
+private fun isForcedSubtitleTrack(label: String?, selectionFlags: Int): Boolean {
+    if ((selectionFlags and C.SELECTION_FLAG_FORCED) != 0) return true
+    val lbl = label?.lowercase()?.trim() ?: ""
+    return lbl.contains("forced") ||
+        lbl.contains("forzad") ||
+        Regex("\\bforz\\b").containsMatchIn(lbl) ||
+        lbl.contains("signs") ||
+        lbl.contains("songs") ||
+        lbl.contains("carteles") ||
+        lbl.contains("letreros")
+}
+
 private data class SelectableTrack(
     val label: String,
     val language: String?,
     val groupIndex: Int,
     val trackIndex: Int,
     val selected: Boolean,
-    val mediaTrackGroup: androidx.media3.common.TrackGroup
+    val mediaTrackGroup: androidx.media3.common.TrackGroup,
+    val isForced: Boolean = false
 )
 
 @OptIn(UnstableApi::class)
@@ -348,7 +361,8 @@ fun PlayerScreen(
                                 groupIndex = gIdx,
                                 trackIndex = tIdx,
                                 selected = isSelected,
-                                mediaTrackGroup = group.mediaTrackGroup
+                                mediaTrackGroup = group.mediaTrackGroup,
+                                isForced = isForcedSubtitleTrack(displayName, fmt.selectionFlags)
                             )
                         )
                     }
@@ -377,7 +391,12 @@ fun PlayerScreen(
                     if (origAudio != null) {
                         builder.setOverrideForType(TrackSelectionOverride(origAudio.mediaTrackGroup, origAudio.trackIndex))
                     }
-                    val esSub = sList.firstOrNull { matchesLang(it.language, it.label, sessionSettings.preferredSubtitleLang) }
+                    // Always prefer COMPLETE (non-forced) subtitles when user explicitly chooses "Reproducir con subtítulos"
+                    val fullSubs = sList.filterNot { it.isForced }
+                    val esSub = fullSubs.firstOrNull { matchesLang(it.language, it.label, sessionSettings.preferredSubtitleLang) }
+                        ?: fullSubs.firstOrNull { isSpanishTrack(it.language, it.label) }
+                        ?: fullSubs.firstOrNull()
+                        ?: sList.firstOrNull { matchesLang(it.language, it.label, sessionSettings.preferredSubtitleLang) }
                         ?: sList.firstOrNull { isSpanishTrack(it.language, it.label) }
                         ?: sList.firstOrNull()
                     if (esSub != null) {
@@ -405,7 +424,10 @@ fun PlayerScreen(
                             subtitlesDisabled = true
                         }
                         "always" -> {
-                            val sub = sList.firstOrNull { matchesLang(it.language, it.label, sessionSettings.preferredSubtitleLang) }
+                            val fullSubs = sList.filterNot { it.isForced }
+                            val sub = fullSubs.firstOrNull { matchesLang(it.language, it.label, sessionSettings.preferredSubtitleLang) }
+                                ?: fullSubs.firstOrNull()
+                                ?: sList.firstOrNull { matchesLang(it.language, it.label, sessionSettings.preferredSubtitleLang) }
                                 ?: sList.firstOrNull()
                             if (sub != null) {
                                 builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -415,7 +437,10 @@ fun PlayerScreen(
                         }
                         "smart" -> {
                             if (!chosenAudioIsSpanish) {
-                                val sub = sList.firstOrNull { matchesLang(it.language, it.label, sessionSettings.preferredSubtitleLang) }
+                                val fullSubs = sList.filterNot { it.isForced }
+                                val sub = fullSubs.firstOrNull { matchesLang(it.language, it.label, sessionSettings.preferredSubtitleLang) }
+                                    ?: fullSubs.firstOrNull()
+                                    ?: sList.firstOrNull { matchesLang(it.language, it.label, sessionSettings.preferredSubtitleLang) }
                                     ?: sList.firstOrNull()
                                 if (sub != null) {
                                     builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
