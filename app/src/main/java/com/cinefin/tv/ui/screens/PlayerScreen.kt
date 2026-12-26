@@ -32,6 +32,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.FastForward
@@ -743,7 +746,42 @@ fun PlayerScreen(
                 }
             },
             update = { pv ->
-                pv.subtitleView?.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, sessionSettings.subtitleSizeSp)
+                pv.subtitleView?.apply {
+                    val style = when (sessionSettings.subtitleStyle) {
+                        "box" -> CaptionStyleCompat(
+                            AndroidColor.rgb(221, 215, 204),
+                            AndroidColor.argb(175, 8, 9, 12),
+                            AndroidColor.TRANSPARENT,
+                            CaptionStyleCompat.EDGE_TYPE_NONE,
+                            AndroidColor.TRANSPARENT,
+                            null
+                        )
+                        "yellow" -> CaptionStyleCompat(
+                            AndroidColor.rgb(227, 199, 118),
+                            AndroidColor.TRANSPARENT,
+                            AndroidColor.TRANSPARENT,
+                            CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+                            AndroidColor.argb(230, 0, 0, 0),
+                            null
+                        )
+                        else -> CaptionStyleCompat(
+                            AndroidColor.rgb(221, 215, 204),
+                            AndroidColor.TRANSPARENT,
+                            AndroidColor.TRANSPARENT,
+                            CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+                            AndroidColor.argb(220, 0, 0, 0),
+                            null
+                        )
+                    }
+                    setStyle(style)
+                    setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, sessionSettings.subtitleSizeSp)
+                    val padFrac = when (sessionSettings.subtitlePosition) {
+                        "mid" -> 0.12f
+                        "high" -> 0.18f
+                        else -> 0.06f
+                    }
+                    setBottomPaddingFraction(padFrac)
+                }
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -799,7 +837,7 @@ fun PlayerScreen(
                         }
                         CinefinButton(
                             text = "Salir",
-                            icon = Icons.Rounded.ArrowBack,
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
                             primary = false,
                             onClick = { reportStopAndExit() }
                         )
@@ -904,7 +942,7 @@ fun PlayerScreen(
                 ) {
                     CinefinButton(
                         text = s.exit,
-                        icon = Icons.Rounded.ArrowBack,
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
                         primary = false,
                         onClick = { reportStopAndExit() }
                     )
@@ -1161,6 +1199,26 @@ fun PlayerScreen(
                                                 bumpHud()
                                             }
                                         )
+                                        listOf("shadow" to "Sombra", "box" to "Caja", "yellow" to "Ámbar").forEach { (st, lbl) ->
+                                            CinefinFilterChip(
+                                                label = lbl,
+                                                selected = sessionSettings.subtitleStyle == st,
+                                                onClick = {
+                                                    repository.prefs.updatePlayerSettings(subtitleStyle = st)
+                                                    bumpHud()
+                                                }
+                                            )
+                                        }
+                                        listOf("low" to "Baja", "mid" to "Media", "high" to "Alta").forEach { (pos, lbl) ->
+                                            CinefinFilterChip(
+                                                label = lbl,
+                                                selected = sessionSettings.subtitlePosition == pos,
+                                                onClick = {
+                                                    repository.prefs.updatePlayerSettings(subtitlePosition = pos)
+                                                    bumpHud()
+                                                }
+                                            )
+                                        }
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         CinefinFilterChip(
@@ -1459,7 +1517,7 @@ fun PlayerScreen(
                         if (!itemInfo?.chapters.isNullOrEmpty()) {
                             CinefinButton(
                                 text = s.chapters,
-                                icon = Icons.Rounded.List,
+                                icon = Icons.AutoMirrored.Rounded.List,
                                 primary = panelMode == TrackPanelMode.CHAPTERS,
                                 onClick = {
                                     panelMode = if (panelMode == TrackPanelMode.CHAPTERS) TrackPanelMode.NONE else TrackPanelMode.CHAPTERS
@@ -1482,7 +1540,7 @@ fun PlayerScreen(
                         )
                         CinefinButton(
                             text = s.audio,
-                            icon = Icons.Rounded.VolumeUp,
+                            icon = Icons.AutoMirrored.Rounded.VolumeUp,
                             primary = panelMode == TrackPanelMode.AUDIO,
                             onClick = {
                                 panelMode = if (panelMode == TrackPanelMode.AUDIO) TrackPanelMode.NONE else TrackPanelMode.AUDIO

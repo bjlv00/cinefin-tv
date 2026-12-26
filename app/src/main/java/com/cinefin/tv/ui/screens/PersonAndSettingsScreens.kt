@@ -26,6 +26,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bedtime
@@ -140,7 +142,7 @@ fun PersonDetailScreen(
         ) {
             CinefinButton(
                 text = "Volver",
-                icon = Icons.Rounded.ArrowBack,
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
                 primary = false,
                 onClick = onBack
             )
@@ -352,7 +354,7 @@ fun SettingsScreen(
                 )
                 CinefinButton(
                     text = "Cerrar sesión",
-                    icon = Icons.Rounded.Logout,
+                    icon = Icons.AutoMirrored.Rounded.Logout,
                     primary = false,
                     onClick = {
                         repository.logout(keepServerUrl = true, removeFromSaved = true)

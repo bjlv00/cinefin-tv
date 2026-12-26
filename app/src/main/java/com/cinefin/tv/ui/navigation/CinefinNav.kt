@@ -40,7 +40,10 @@ sealed interface AppDestination {
         val tmdbId: Int,
         val season: Int? = null,
         val episode: Int? = null,
-        val streamName: String? = null
+        val streamName: String? = null,
+        val posterUrl: String? = null,
+        val year: Int? = null,
+        val rating: Float? = null
     ) : AppDestination
 }
 

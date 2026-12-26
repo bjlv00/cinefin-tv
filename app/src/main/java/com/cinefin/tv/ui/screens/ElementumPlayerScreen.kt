@@ -129,10 +129,22 @@ fun ElementumPlayerScreen(
     season: Int?,
     episode: Int?,
     streamName: String? = null,
+    preferredAudioLang: String = "spa",
     preferredSubLang: String = "spa",
     subtitleStyle: String = "shadow",
     subtitleSizeSp: Float = 22f,
+    subtitlePosition: String = "low",
+    initialPositionMs: Long = 0L,
+    savedAudioLang: String? = null,
+    savedSubLang: String? = null,
+    savedSubDisabled: Boolean = false,
+    initialSubOffsetMs: Long = 0L,
     onSubtitleSizeChange: (Float) -> Unit = {},
+    onSubtitleStyleChange: (String) -> Unit = {},
+    onSubtitlePositionChange: (String) -> Unit = {},
+    onTrackPrefChange: (audioLang: String?, subLang: String?, subDisabled: Boolean?) -> Unit = { _, _, _ -> },
+    onSubOffsetChange: (Long) -> Unit = {},
+    onSaveProgress: (posMs: Long, durMs: Long) -> Unit = { _, _ -> },
     onExit: () -> Unit
 ) {
     val s = LocalStrings.current
@@ -158,9 +170,10 @@ fun ElementumPlayerScreen(
     // OpenSubtitles state
     var externalSubFile by remember { mutableStateOf<File?>(null) }
     var externalSubLabel by remember { mutableStateOf<String?>(null) }
-    var externalSubOffsetMs by remember { mutableLongStateOf(0L) }
+    var externalSubOffsetMs by remember(initialSubOffsetMs) { mutableLongStateOf(initialSubOffsetMs) }
     var pendingSelectExtSub by remember { mutableStateOf(false) }
     var pendingAudioId by remember { mutableStateOf<String?>(null) }
+    var smartTracksApplied by remember { mutableStateOf(false) }
     var activeSubStatus by remember { mutableStateOf<String?>(null) }
     var osNotice by remember { mutableStateOf<String?>(null) }
     var osQuery by remember { mutableStateOf(title.replace(Regex("·.*$"), "").trim()) }
@@ -173,6 +186,8 @@ fun ElementumPlayerScreen(
     var playbackSpeed by remember { mutableStateOf(1f) }
     var aspectMode by remember { mutableStateOf("fit") } // fit | fill | zoom
     var liveSubSizeSp by remember(subtitleSizeSp) { mutableStateOf(subtitleSizeSp.coerceIn(14f, 36f)) }
+    var liveSubStyle by remember(subtitleStyle) { mutableStateOf(subtitleStyle) }
+    var liveSubPos by remember(subtitlePosition) { mutableStateOf(subtitlePosition) }
 
     val exoPlayer = remember {
         val httpFactory = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
@@ -285,9 +300,22 @@ fun ElementumPlayerScreen(
             OpenSubtitlesClient.downloadSubtitle(context, sub)
                 .onSuccess { file ->
                     externalSubFile = file
-                    externalSubOffsetMs = 0L
                     externalSubLabel = "OpenSubtitles · ${sub.language.uppercase()}"
-                    attachExternalSubtitle(file, externalSubLabel!!, sub.language)
+                    val savedOff = initialSubOffsetMs
+                    if (savedOff != 0L) {
+                        OpenSubtitlesClient.writeShiftedSrt(context, file, savedOff)
+                            .onSuccess { shifted ->
+                                externalSubOffsetMs = savedOff
+                                attachExternalSubtitle(shifted, externalSubLabel!!, sub.language)
+                            }
+                            .onFailure {
+                                externalSubOffsetMs = 0L
+                                attachExternalSubtitle(file, externalSubLabel!!, sub.language)
+                            }
+                    } else {
+                        externalSubOffsetMs = 0L
+                        attachExternalSubtitle(file, externalSubLabel!!, sub.language)
+                    }
                     osNotice = if (autoTag) {
                         if (s.isEnglish) "Exact subtitle auto-downloaded" else "Subtítulo exacto descargado"
                     } else {
@@ -311,6 +339,7 @@ fun ElementumPlayerScreen(
             OpenSubtitlesClient.writeShiftedSrt(context, baseFile, newOffset)
                 .onSuccess { shifted ->
                     externalSubOffsetMs = newOffset
+                    onSubOffsetChange(newOffset)
                     attachExternalSubtitle(shifted, externalSubLabel ?: "OpenSubtitles", osLang)
                 }
         }
@@ -338,6 +367,9 @@ fun ElementumPlayerScreen(
         if (hasStopped) return
         hasStopped = true
         val sid = session?.id
+        val finalPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        val finalDur = exoPlayer.duration.coerceAtLeast(0L)
+        if (finalPos >= 10_000L) onSaveProgress(finalPos, finalDur)
         exoPlayer.playWhenReady = false
         exoPlayer.pause()
         exoPlayer.stop()
@@ -420,8 +452,12 @@ fun ElementumPlayerScreen(
                     streamReadyUrl = url
                     exoPlayer.setMediaItem(MediaItem.fromUri(url))
                     exoPlayer.prepare()
-                    if (current.resumeSeconds > 5.0) {
-                        exoPlayer.seekTo((current.resumeSeconds * 1000.0).toLong())
+                    val resumeTarget = maxOf(
+                        if (current.resumeSeconds > 5.0) (current.resumeSeconds * 1000.0).toLong() else 0L,
+                        initialPositionMs
+                    )
+                    if (resumeTarget > 10_000L) {
+                        exoPlayer.seekTo(resumeTarget)
                     }
                 }
             }
@@ -513,6 +549,44 @@ fun ElementumPlayerScreen(
                         exoPlayer.trackSelectionParameters = builder.build()
                     }
                 } else {
+                    if (!smartTracksApplied && (tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO } || tracks.groups.any { it.type == C.TRACK_TYPE_TEXT })) {
+                        smartTracksApplied = true
+                        val targetAudio = (savedAudioLang ?: preferredAudioLang).lowercase().take(2)
+                        val targetSub = (savedSubLang ?: preferredSubLang).lowercase().take(2)
+                        val b = exoPlayer.trackSelectionParameters.buildUpon()
+                        var changed = false
+                        // Pre-select preferred audio if present
+                        if (targetAudio.isNotBlank()) {
+                            outerAudio@ for (g in tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }) {
+                                for (i in 0 until g.length) {
+                                    val fl = (g.getTrackFormat(i).language ?: "").lowercase()
+                                    if (fl.startsWith(targetAudio) || (targetAudio == "sp" && fl.startsWith("es")) || (targetAudio == "es" && fl.startsWith("sp"))) {
+                                        b.setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                                        changed = true
+                                        break@outerAudio
+                                    }
+                                }
+                            }
+                        }
+                        // Pre-select saved subtitle preference
+                        if (savedSubDisabled) {
+                            b.clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                            changed = true
+                        } else if (!savedSubLang.isNullOrBlank() && targetSub.isNotBlank()) {
+                            outerSub@ for (g in tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }) {
+                                for (i in 0 until g.length) {
+                                    val fl = (g.getTrackFormat(i).language ?: "").lowercase()
+                                    if (fl.startsWith(targetSub) || (targetSub == "sp" && fl.startsWith("es")) || (targetSub == "es" && fl.startsWith("sp"))) {
+                                        b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                                        changed = true
+                                        break@outerSub
+                                    }
+                                }
+                            }
+                        }
+                        if (changed) exoPlayer.trackSelectionParameters = b.build()
+                    }
                     val disabled = exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
                     activeSubStatus = if (disabled) {
                         if (s.isEnglish) "Off" else "Desactivados"
@@ -554,6 +628,7 @@ fun ElementumPlayerScreen(
             if (exoPlayer.duration > 0) durMs = exoPlayer.duration
             tick++
             if (tick % 10 == 0) {
+                if (posMs >= 10_000L) onSaveProgress(posMs, durMs)
                 ElementumClient.reportPlaybackProgress(
                     cfg = config,
                     sessionId = sid,
@@ -670,7 +745,33 @@ fun ElementumPlayerScreen(
                         "zoom" -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                         else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                     }
-                    view.subtitleView?.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, liveSubSizeSp)
+                    view.subtitleView?.apply {
+                        setApplyEmbeddedStyles(false)
+                        setApplyEmbeddedFontSizes(false)
+                        val textColor = when (liveSubStyle) {
+                            "yellow" -> AndroidColor.parseColor("#DEC08F")
+                            "amber" -> AndroidColor.parseColor("#FFD24C")
+                            else -> AndroidColor.parseColor("#DCD6CB")
+                        }
+                        val bgColor = if (liveSubStyle == "box") AndroidColor.argb(190, 6, 6, 8) else AndroidColor.TRANSPARENT
+                        setStyle(
+                            CaptionStyleCompat(
+                                textColor,
+                                bgColor,
+                                AndroidColor.TRANSPARENT,
+                                CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+                                AndroidColor.BLACK,
+                                Typeface.DEFAULT_BOLD
+                            )
+                        )
+                        setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, liveSubSizeSp)
+                        val padFrac = when (liveSubPos) {
+                            "mid" -> 0.12f
+                            "high" -> 0.18f
+                            else -> 0.06f
+                        }
+                        setBottomPaddingFraction(padFrac)
+                    }
                 },
                 modifier = Modifier.fillMaxSize()
             )
@@ -883,6 +984,7 @@ fun ElementumPlayerScreen(
                                                     exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
                                                         .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
                                                         .build()
+                                                    onTrackPrefChange(g.getTrackFormat(i).language, null, null)
                                                     panel = ElPlayerPanel.NONE
                                                 }
                                             )
@@ -903,14 +1005,15 @@ fun ElementumPlayerScreen(
                                         color = CinefinColors.AccentFocus
                                     )
                                 }
-                                Row(
+                                FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
                                         text = if (s.isEnglish) "Size:" else "Tamaño:",
                                         fontSize = 13.sp,
-                                        color = CinefinColors.TextSecondary
+                                        color = CinefinColors.TextSecondary,
+                                        modifier = Modifier.align(Alignment.CenterVertically)
                                     )
                                     CinefinButton(
                                         text = "A-",
@@ -925,7 +1028,8 @@ fun ElementumPlayerScreen(
                                         text = "${liveSubSizeSp.toInt()} sp",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = CinefinColors.AccentFocus
+                                        color = CinefinColors.AccentFocus,
+                                        modifier = Modifier.align(Alignment.CenterVertically)
                                     )
                                     CinefinButton(
                                         text = "A+",
@@ -936,6 +1040,26 @@ fun ElementumPlayerScreen(
                                             onSubtitleSizeChange(next)
                                         }
                                     )
+                                    listOf(
+                                        "shadow" to (if (s.isEnglish) "Shadow" else "Sombra"),
+                                        "box" to (if (s.isEnglish) "Box" else "Caja"),
+                                        "yellow" to (if (s.isEnglish) "Amber" else "Ámbar")
+                                    ).forEach { (st, lbl) ->
+                                        CinefinFilterChip(lbl, liveSubStyle == st, onClick = {
+                                            liveSubStyle = st
+                                            onSubtitleStyleChange(st)
+                                        })
+                                    }
+                                    listOf(
+                                        "low" to (if (s.isEnglish) "Low" else "Baja"),
+                                        "mid" to (if (s.isEnglish) "Mid" else "Media"),
+                                        "high" to (if (s.isEnglish) "High" else "Alta")
+                                    ).forEach { (pos, lbl) ->
+                                        CinefinFilterChip(lbl, liveSubPos == pos, onClick = {
+                                            liveSubPos = pos
+                                            onSubtitlePositionChange(pos)
+                                        })
+                                    }
                                 }
                                 val textEntries = currentTracks.groups
                                     .filter { it.type == C.TRACK_TYPE_TEXT }
@@ -962,6 +1086,7 @@ fun ElementumPlayerScreen(
                                                     .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                                                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                                                     .build()
+                                                onTrackPrefChange(null, null, true)
                                                 activeSubStatus = if (s.isEnglish) "Off" else "Desactivados"
                                                 panel = ElPlayerPanel.NONE
                                             }
@@ -979,6 +1104,7 @@ fun ElementumPlayerScreen(
                                                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                                                     .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
                                                     .build()
+                                                onTrackPrefChange(null, g.getTrackFormat(i).language, false)
                                                 activeSubStatus = lbl
                                                 panel = ElPlayerPanel.NONE
                                             }

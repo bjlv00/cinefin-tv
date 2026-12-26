@@ -133,7 +133,8 @@ fun CinefinSidebarRail(
     selectedTab: TopTab,
     onSelectTab: (TopTab) -> Unit,
     modifier: Modifier = Modifier,
-    showElementum: Boolean = false
+    showElementum: Boolean = false,
+    elementumActiveCount: Int = 0
 ) {
     var railHasFocus by remember { mutableStateOf(false) }
     val width by animateDpAsState(
@@ -183,11 +184,13 @@ fun CinefinSidebarRail(
             horizontalAlignment = if (railHasFocus) Alignment.Start else Alignment.CenterHorizontally
         ) {
             mainTabs.forEach { (tab, label, icon) ->
+                val badgeCount = if (tab == TopTab.ELEMENTUM) elementumActiveCount else 0
                 RailItem(
                     icon = icon,
-                    label = label,
+                    label = if (badgeCount > 0) "$label ($badgeCount)" else label,
                     selected = selectedTab == tab,
                     expanded = railHasFocus,
+                    showDot = badgeCount > 0,
                     onClick = { onSelectTab(tab) }
                 )
             }
@@ -211,6 +214,7 @@ private fun RailItem(
     label: String,
     selected: Boolean,
     expanded: Boolean,
+    showDot: Boolean = false,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -240,7 +244,6 @@ private fun RailItem(
             .clip(RoundedCornerShape(10.dp))
             .background(bgColor)
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -250,12 +253,23 @@ private fun RailItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = contentColor,
-            modifier = Modifier.size(21.dp)
-        )
+        Box {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = contentColor,
+                modifier = Modifier.size(21.dp)
+            )
+            if (showDot) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .align(Alignment.TopEnd)
+                        .clip(CircleShape)
+                        .background(if (focused) CinefinColors.TextOnAccent else CinefinColors.AccentFocus)
+                )
+            }
+        }
         if (expanded) {
             Spacer(Modifier.width(12.dp))
             Text(
@@ -335,7 +349,6 @@ private fun CinefinTextAction(label: String, onClick: () -> Unit) {
                 shape = RoundedCornerShape(20.dp)
             )
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -491,7 +504,6 @@ fun CinefinPosterCard(
         modifier = modifier
             .width(width)
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -658,7 +670,6 @@ fun CinefinLandscapeCard(
         modifier = modifier
             .width(width)
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -788,7 +799,6 @@ fun CinefinPersonCard(
         modifier = modifier
             .width(106.dp)
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

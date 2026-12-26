@@ -89,9 +89,14 @@ import coil.request.ImageRequest
 import com.cinefin.tv.data.api.ElementumClient
 import com.cinefin.tv.data.api.ElementumConfig
 import com.cinefin.tv.data.api.ElementumEpisode
+import com.cinefin.tv.data.api.ElementumGenre
+import com.cinefin.tv.data.api.ElementumMediaDetail
 import com.cinefin.tv.data.api.ElementumMediaItem
+import com.cinefin.tv.data.api.ElementumPerson
+import com.cinefin.tv.data.api.ElementumPersonCredits
 import com.cinefin.tv.data.api.ElementumStream
 import com.cinefin.tv.data.api.ElementumTorrent
+import com.cinefin.tv.data.local.ElementumContinueItem
 import com.cinefin.tv.ui.components.CinefinButton
 import com.cinefin.tv.ui.components.CinefinErrorView
 import com.cinefin.tv.ui.components.CinefinFilmReelLoader
@@ -111,6 +116,10 @@ private enum class ElementumTab { DISCOVER, SEARCH, FAVORITES, QUEUE }
 fun ElementumScreen(
     config: ElementumConfig,
     favorites: List<ElementumMediaItem> = emptyList(),
+    continueItems: List<ElementumContinueItem> = emptyList(),
+    jellyfinTmdbIds: Set<String> = emptySet(),
+    preferredAudioLang: String = "spa",
+    activeTorrentsCount: Int = 0,
     onToggleFavorite: (ElementumMediaItem) -> Unit = {},
     onPlayStream: (
         title: String,
@@ -119,7 +128,10 @@ fun ElementumScreen(
         tmdbId: Int,
         season: Int?,
         episode: Int?,
-        streamName: String?
+        streamName: String?,
+        posterUrl: String?,
+        year: Int?,
+        rating: Float?
     ) -> Unit
 ) {
     val s = LocalStrings.current
@@ -128,6 +140,15 @@ fun ElementumScreen(
 
     var activeTab by remember { mutableStateOf(ElementumTab.DISCOVER) }
     var selectedItem by remember { mutableStateOf<ElementumMediaItem?>(null) }
+    var selectedPerson by remember { mutableStateOf<ElementumPerson?>(null) }
+
+    // Genre & year filter state
+    var showExtraFilters by remember { mutableStateOf(false) }
+    var movieGenres by remember { mutableStateOf<List<ElementumGenre>>(emptyList()) }
+    var showGenres by remember { mutableStateOf<List<ElementumGenre>>(emptyList()) }
+    var selectedGenreId by remember { mutableStateOf<Int?>(null) }
+    var selectedYear by remember { mutableStateOf<Int?>(null) }
+    var genreMedia by remember { mutableStateOf("movies") } // movies | shows
 
     // Discover state (with pagination / infinite scroll)
     var discoverFilter by remember { mutableStateOf("movies_popular") }
@@ -161,14 +182,18 @@ fun ElementumScreen(
     var queueError by remember { mutableStateOf<String?>(null) }
     var queueRefreshTick by remember { mutableIntStateOf(0) }
 
-    fun currentDiscoverParams(): Triple<String, String, Int?> = when (discoverFilter) {
-        "movies_trending" -> Triple("movies", "trending", null)
-        "movies_top" -> Triple("movies", "top_rated", null)
-        "movies_docs" -> Triple("movies", "by_genre", 99)
-        "shows_popular" -> Triple("shows", "popular", null)
-        "shows_on_air" -> Triple("shows", "on_the_air", null)
-        "shows_docs" -> Triple("shows", "by_genre", 99)
-        else -> Triple("movies", "popular", null)
+    fun currentDiscoverParams(): Triple<String, String, Int?> {
+        val g = selectedGenreId
+        if (g != null && g > 0) return Triple(genreMedia, "by_genre", g)
+        return when (discoverFilter) {
+            "movies_trending" -> Triple("movies", "trending", null)
+            "movies_top" -> Triple("movies", "top_rated", null)
+            "movies_docs" -> Triple("movies", "by_genre", 99)
+            "shows_popular" -> Triple("shows", "popular", null)
+            "shows_on_air" -> Triple("shows", "on_the_air", null)
+            "shows_docs" -> Triple("shows", "by_genre", 99)
+            else -> Triple("movies", "popular", null)
+        }
     }
 
     fun loadDiscover(reset: Boolean = true) {
@@ -186,9 +211,10 @@ fun ElementumScreen(
             discoverLoadingMore = true
         }
         val (media, list, genre) = currentDiscoverParams()
+        val yearParam = if (list == "by_genre") selectedYear else null
         scope.launch {
             if (reset) runCatching { discoverGridState.scrollToItem(0) }
-            ElementumClient.getListPage(config, media, list, lang = lang, page = targetPage, genre = genre)
+            ElementumClient.getListPage(config, media, list, lang = lang, page = targetPage, genre = genre, year = yearParam)
                 .onSuccess { pageRes ->
                     if (gen != discoverGen) return@onSuccess
                     val existingKeys = if (reset) HashSet<String>() else discoverItems.mapTo(HashSet()) { "${it.type}-${it.tmdbId}" }
@@ -262,7 +288,14 @@ fun ElementumScreen(
         }
     }
 
-    LaunchedEffect(discoverFilter, config.normalizedBase) {
+    LaunchedEffect(config.normalizedBase, lang) {
+        if (config.isConfigured) {
+            ElementumClient.getGenres(config, "movies", lang).onSuccess { movieGenres = it }
+            ElementumClient.getGenres(config, "shows", lang).onSuccess { showGenres = it }
+        }
+    }
+
+    LaunchedEffect(discoverFilter, selectedGenreId, selectedYear, genreMedia, config.normalizedBase) {
         if (config.isConfigured && activeTab == ElementumTab.DISCOVER) loadDiscover()
     }
 
@@ -318,7 +351,9 @@ fun ElementumScreen(
                         onClick = { activeTab = ElementumTab.FAVORITES }
                     )
                     CinefinFilterChip(
-                        label = if (s.isEnglish) "Queue" else "Cola",
+                        label = if (activeTorrentsCount > 0) {
+                            "${if (s.isEnglish) "Queue" else "Cola"} ($activeTorrentsCount)"
+                        } else if (s.isEnglish) "Queue" else "Cola",
                         selected = activeTab == ElementumTab.QUEUE,
                         onClick = { activeTab = ElementumTab.QUEUE }
                     )
@@ -333,39 +368,159 @@ fun ElementumScreen(
                     ) {
                         CinefinFilterChip(
                             label = if (s.isEnglish) "Popular movies" else "Películas populares",
-                            selected = discoverFilter == "movies_popular",
-                            onClick = { discoverFilter = "movies_popular" }
+                            selected = selectedGenreId == null && discoverFilter == "movies_popular",
+                            onClick = { selectedGenreId = null; selectedYear = null; discoverFilter = "movies_popular" }
                         )
                         CinefinFilterChip(
                             label = if (s.isEnglish) "Trending" else "Tendencias",
-                            selected = discoverFilter == "movies_trending",
-                            onClick = { discoverFilter = "movies_trending" }
+                            selected = selectedGenreId == null && discoverFilter == "movies_trending",
+                            onClick = { selectedGenreId = null; selectedYear = null; discoverFilter = "movies_trending" }
                         )
                         CinefinFilterChip(
                             label = if (s.isEnglish) "Top rated" else "Mejor valoradas",
-                            selected = discoverFilter == "movies_top",
-                            onClick = { discoverFilter = "movies_top" }
+                            selected = selectedGenreId == null && discoverFilter == "movies_top",
+                            onClick = { selectedGenreId = null; selectedYear = null; discoverFilter = "movies_top" }
                         )
                         CinefinFilterChip(
                             label = if (s.isEnglish) "Documentaries" else "Documentales",
-                            selected = discoverFilter == "movies_docs",
-                            onClick = { discoverFilter = "movies_docs" }
+                            selected = selectedGenreId == null && discoverFilter == "movies_docs",
+                            onClick = { selectedGenreId = null; selectedYear = null; discoverFilter = "movies_docs" }
                         )
                         CinefinFilterChip(
                             label = if (s.isEnglish) "Popular series" else "Series populares",
-                            selected = discoverFilter == "shows_popular",
-                            onClick = { discoverFilter = "shows_popular" }
+                            selected = selectedGenreId == null && discoverFilter == "shows_popular",
+                            onClick = { selectedGenreId = null; selectedYear = null; discoverFilter = "shows_popular" }
                         )
                         CinefinFilterChip(
                             label = if (s.isEnglish) "On the air" else "En emisión",
-                            selected = discoverFilter == "shows_on_air",
-                            onClick = { discoverFilter = "shows_on_air" }
+                            selected = selectedGenreId == null && discoverFilter == "shows_on_air",
+                            onClick = { selectedGenreId = null; selectedYear = null; discoverFilter = "shows_on_air" }
                         )
                         CinefinFilterChip(
                             label = if (s.isEnglish) "Docuseries" else "Docuseries",
-                            selected = discoverFilter == "shows_docs",
-                            onClick = { discoverFilter = "shows_docs" }
+                            selected = selectedGenreId == null && discoverFilter == "shows_docs",
+                            onClick = { selectedGenreId = null; selectedYear = null; discoverFilter = "shows_docs" }
                         )
+                        CinefinFilterChip(
+                            label = if (s.isEnglish) "Genre / Year" else "Género / Año",
+                            selected = showExtraFilters || selectedGenreId != null,
+                            onClick = { showExtraFilters = !showExtraFilters }
+                        )
+                    }
+
+                    if (showExtraFilters || selectedGenreId != null) {
+                        val activeGenres = if (genreMedia == "shows") showGenres else movieGenres
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                item {
+                                    CinefinFilterChip(
+                                        label = if (s.isEnglish) "Movies" else "Películas",
+                                        selected = genreMedia == "movies",
+                                        onClick = { genreMedia = "movies"; selectedGenreId = null }
+                                    )
+                                }
+                                item {
+                                    CinefinFilterChip(
+                                        label = "Series",
+                                        selected = genreMedia == "shows",
+                                        onClick = { genreMedia = "shows"; selectedGenreId = null }
+                                    )
+                                }
+                                itemsIndexed(activeGenres, key = { idx, g -> "${genreMedia}-g-${g.id}-$idx" }) { _, g ->
+                                    CinefinFilterChip(
+                                        label = g.name,
+                                        selected = selectedGenreId == g.id,
+                                        onClick = {
+                                            selectedGenreId = if (selectedGenreId == g.id) null else g.id
+                                            if (selectedGenreId == null) selectedYear = null
+                                        }
+                                    )
+                                }
+                            }
+                            if (selectedGenreId != null) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    item {
+                                        CinefinFilterChip(
+                                            label = if (s.isEnglish) "All years" else "Todos los años",
+                                            selected = selectedYear == null,
+                                            onClick = { selectedYear = null }
+                                        )
+                                    }
+                                    items(listOf(2026, 2025, 2024, 2023, 2022, 2021, 2020, 2015, 2010, 2000, 1990)) { yr ->
+                                        CinefinFilterChip(
+                                            label = "$yr",
+                                            selected = selectedYear == yr,
+                                            onClick = { selectedYear = if (selectedYear == yr) null else yr }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (continueItems.isNotEmpty() && selectedGenreId == null && discoverItems.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = if (s.isEnglish) "CONTINUE WATCHING" else "SEGUIR VIENDO",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CinefinColors.Accent
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                itemsIndexed(continueItems, key = { idx, it -> "cont-${it.type}-${it.tmdbId}-$idx" }) { _, ci ->
+                                    val prog = if (ci.durationMs > 0L) (ci.positionMs.toFloat() / ci.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+                                    val epTag = if (ci.season != null && ci.episode != null) "T${ci.season}E${ci.episode} · " else ""
+                                    var cFocused by remember { mutableStateOf(false) }
+                                    Row(
+                                        modifier = Modifier
+                                            .width(240.dp)
+                                            .background(
+                                                if (cFocused) CinefinColors.AccentSoft else CinefinColors.Surface,
+                                                RoundedCornerShape(8.dp)
+                                            )
+                                            .border(
+                                                if (cFocused) 2.dp else 0.75.dp,
+                                                if (cFocused) CinefinColors.AccentFocus else CinefinColors.Border,
+                                                RoundedCornerShape(8.dp)
+                                            )
+                                            .onFocusChanged { cFocused = it.isFocused }
+                                            .clickable {
+                                                selectedItem = ElementumMediaItem(
+                                                    tmdbId = ci.tmdbId,
+                                                    type = if (ci.type == "episode") "show" else ci.type,
+                                                    title = ci.title,
+                                                    year = ci.year,
+                                                    overview = null,
+                                                    rating = ci.rating,
+                                                    posterUrl = ci.posterUrl,
+                                                    backdropUrl = null
+                                                )
+                                            }
+                                            .padding(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        ci.posterUrl?.let { url ->
+                                            AsyncImage(
+                                                model = url,
+                                                contentDescription = ci.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.width(36.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp))
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(ci.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = CinefinColors.TextPrimary)
+                                            val mins = (ci.positionMs / 60_000L).toInt()
+                                            Text("${epTag}${mins} min", fontSize = 10.sp, color = CinefinColors.AccentFocus)
+                                            if (prog > 0f) {
+                                                Box(Modifier.fillMaxWidth().height(3.dp).background(CinefinColors.SurfaceHighlight, RoundedCornerShape(2.dp))) {
+                                                    Box(Modifier.fillMaxWidth(prog).height(3.dp).background(CinefinColors.Accent, RoundedCornerShape(2.dp)))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     when {
@@ -373,6 +528,7 @@ fun ElementumScreen(
                         discoverError != null && discoverItems.isEmpty() -> CinefinErrorView(discoverError ?: "Error", onRetry = { loadDiscover(reset = true) })
                         else -> ElementumGrid(
                             items = discoverItems,
+                            jellyfinTmdbIds = jellyfinTmdbIds,
                             gridState = discoverGridState,
                             loadingMore = discoverLoadingMore,
                             hasMore = discoverHasMore,
@@ -469,6 +625,7 @@ fun ElementumScreen(
                         )
                         else -> ElementumGrid(
                             items = searchItems,
+                            jellyfinTmdbIds = jellyfinTmdbIds,
                             gridState = searchGridState,
                             loadingMore = searchLoadingMore,
                             hasMore = searchHasMore,
@@ -490,7 +647,7 @@ fun ElementumScreen(
                             )
                         }
                     } else {
-                        ElementumGrid(favorites) { selectedItem = it }
+                        ElementumGrid(favorites, jellyfinTmdbIds = jellyfinTmdbIds) { selectedItem = it }
                     }
                 }
 
@@ -614,12 +771,16 @@ fun ElementumScreen(
         // Stream selector overlay when an item is clicked
         selectedItem?.let { item ->
             val isFav = favorites.any { it.type == item.type && it.tmdbId == item.tmdbId }
+            val inJellyfin = jellyfinTmdbIds.contains("${item.type}-${item.tmdbId}")
             ElementumStreamSelectorOverlay(
                 item = item,
                 config = config,
                 lang = lang,
+                preferredAudioLang = preferredAudioLang,
                 isFavorite = isFav,
+                inJellyfin = inJellyfin,
                 onToggleFavorite = { onToggleFavorite(item) },
+                onOpenPerson = { person -> selectedPerson = person },
                 onDismiss = { selectedItem = null },
                 onSelectStream = { stream, season, episode ->
                     selectedItem = null
@@ -633,8 +794,26 @@ fun ElementumScreen(
                         item.tmdbId,
                         season,
                         episode,
-                        stream.name
+                        stream.name,
+                        item.posterUrl,
+                        item.year,
+                        item.rating
                     )
+                }
+            )
+        }
+
+        // Person filmography overlay when clicking director/cast
+        selectedPerson?.let { person ->
+            ElementumPersonCreditsOverlay(
+                person = person,
+                config = config,
+                lang = lang,
+                jellyfinTmdbIds = jellyfinTmdbIds,
+                onDismiss = { selectedPerson = null },
+                onSelectItem = { creditItem ->
+                    selectedPerson = null
+                    selectedItem = creditItem
                 }
             )
         }
@@ -644,6 +823,7 @@ fun ElementumScreen(
 @Composable
 private fun ElementumGrid(
     items: List<ElementumMediaItem>,
+    jellyfinTmdbIds: Set<String> = emptySet(),
     gridState: androidx.compose.foundation.lazy.grid.LazyGridState = rememberLazyGridState(),
     loadingMore: Boolean = false,
     hasMore: Boolean = false,
@@ -721,6 +901,22 @@ private fun ElementumGrid(
                             Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 3)
                         }
                     }
+                    if (jellyfinTmdbIds.contains("${item.type}-${item.tmdbId}")) {
+                        Surface(
+                            modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+                            shape = RoundedCornerShape(4.dp),
+                            color = Color(0xDD060608),
+                            border = BorderStroke(1.dp, CinefinColors.Accent)
+                        ) {
+                            Text(
+                                text = "Jellyfin",
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CinefinColors.AccentFocus
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -778,22 +974,62 @@ private fun ElementumStreamSelectorOverlay(
     item: ElementumMediaItem,
     config: ElementumConfig,
     lang: String,
+    preferredAudioLang: String,
     isFavorite: Boolean,
+    inJellyfin: Boolean,
     onToggleFavorite: () -> Unit,
+    onOpenPerson: (ElementumPerson) -> Unit,
     onDismiss: () -> Unit,
     onSelectStream: (ElementumStream, Int?, Int?) -> Unit
 ) {
     val s = LocalStrings.current
     val scope = rememberCoroutineScope()
+    var detail by remember { mutableStateOf<ElementumMediaDetail?>(null) }
     var seasons by remember { mutableStateOf<List<Int>>(emptyList()) }
     var selectedSeason by remember { mutableStateOf<Int?>(null) }
     var episodes by remember { mutableStateOf<List<ElementumEpisode>>(emptyList()) }
     var selectedEpisode by remember { mutableStateOf<Int?>(null) }
     var streams by remember { mutableStateOf<List<ElementumStream>>(emptyList()) }
+    var streamFilter by remember { mutableStateOf("all") } // all | 4k | 1080p | es | seeds10
     var loadingStreams by remember { mutableStateOf(false) }
     var streamError by remember { mutableStateOf<String?>(null) }
 
     BackHandler { onDismiss() }
+
+    fun streamMatchesLang(st: ElementumStream, code: String): Boolean {
+        val hay = "${st.language.orEmpty()} ${st.name}".lowercase()
+        return when (code.lowercase().take(2)) {
+            "es", "sp" -> hay.contains("spa") || hay.contains("spanish") || hay.contains("castellano") ||
+                hay.contains("latino") || Regex("\\bes\\b|\\besp\\b").containsMatchIn(hay)
+            "en" -> hay.contains("eng") || hay.contains("english")
+            else -> false
+        }
+    }
+
+    fun streamResRank(st: ElementumStream): Int {
+        val hay = "${st.resolution.orEmpty()} ${st.name}".lowercase()
+        return when {
+            hay.contains("2160") || hay.contains("4k") || hay.contains("uhd") -> 3
+            hay.contains("1080") -> 2
+            hay.contains("720") -> 1
+            else -> 0
+        }
+    }
+
+    val filteredStreams = remember(streams, streamFilter, preferredAudioLang) {
+        val base = when (streamFilter) {
+            "4k" -> streams.filter { streamResRank(it) == 3 }
+            "1080p" -> streams.filter { streamResRank(it) == 2 }
+            "es" -> streams.filter { streamMatchesLang(it, "es") }
+            "seeds10" -> streams.filter { it.seeds >= 10 }
+            else -> streams
+        }
+        base.sortedWith(
+            compareByDescending<ElementumStream> { streamMatchesLang(it, preferredAudioLang) }
+                .thenByDescending { streamResRank(it) }
+                .thenByDescending { it.seeds }
+        )
+    }
 
     fun loadStreams(season: Int? = null, episode: Int? = null) {
         loadingStreams = true
@@ -812,6 +1048,10 @@ private fun ElementumStreamSelectorOverlay(
     }
 
     LaunchedEffect(item.tmdbId, item.type) {
+        val mediaPath = if (item.type == "show") "shows" else "movies"
+        scope.launch {
+            ElementumClient.getMediaDetail(config, mediaPath, item.tmdbId, lang).onSuccess { detail = it }
+        }
         if (item.type == "movie") {
             loadStreams()
         } else {
@@ -869,9 +1109,39 @@ private fun ElementumStreamSelectorOverlay(
                                     Text("%.1f".format(it), color = CinefinColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
+                            if (inJellyfin) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = CinefinColors.AccentSoft,
+                                    border = BorderStroke(1.dp, CinefinColors.Accent)
+                                ) {
+                                    Text(
+                                        text = if (s.isEnglish) "In your Jellyfin" else "En tu Jellyfin",
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = CinefinColors.AccentFocus
+                                    )
+                                }
+                            }
                         }
                         item.overview?.let {
-                            Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        val people = buildList {
+                            detail?.director?.let { add(it to (if (s.isEnglish) "Dir." else "Dir.")) }
+                            detail?.cast?.take(5)?.forEach { add(it to "") }
+                        }
+                        if (people.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                itemsIndexed(people, key = { idx, p -> "p-${p.first.tmdbId}-$idx" }) { _, (person, prefix) ->
+                                    CinefinFilterChip(
+                                        label = if (prefix.isNotBlank()) "$prefix ${person.name}" else person.name,
+                                        selected = false,
+                                        onClick = { onOpenPerson(person) }
+                                    )
+                                }
+                            }
                         }
                     }
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -920,11 +1190,34 @@ private fun ElementumStreamSelectorOverlay(
                     }
                 }
 
-                Text(
-                    text = if (s.isEnglish) "AVAILABLE STREAMS" else "FUENTES DISPONIBLES",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = CinefinColors.Accent
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (s.isEnglish) "AVAILABLE STREAMS (${filteredStreams.size}/${streams.size})" else "FUENTES DISPONIBLES (${filteredStreams.size}/${streams.size})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CinefinColors.Accent
+                    )
+                    if (streams.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                "all" to (if (s.isEnglish) "All" else "Todas"),
+                                "4k" to "4K",
+                                "1080p" to "1080p",
+                                "es" to "ES",
+                                "seeds10" to "≥10 S"
+                            ).forEach { (key, lbl) ->
+                                CinefinFilterChip(
+                                    label = lbl,
+                                    selected = streamFilter == key,
+                                    onClick = { streamFilter = key }
+                                )
+                            }
+                        }
+                    }
+                }
 
                 when {
                     loadingStreams -> {
@@ -951,12 +1244,20 @@ private fun ElementumStreamSelectorOverlay(
                             )
                         }
                     }
+                    filteredStreams.isEmpty() -> {
+                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                            Text(
+                                if (s.isEnglish) "No streams match this filter." else "Ninguna fuente coincide con este filtro.",
+                                color = CinefinColors.TextSecondary
+                            )
+                        }
+                    }
                     else -> {
                         LazyColumn(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(streams) { st ->
+                            itemsIndexed(filteredStreams, key = { idx, st -> "${st.uri.hashCode()}-$idx" }) { _, st ->
                                 var focused by remember { mutableStateOf(false) }
                                 Row(
                                     modifier = Modifier
@@ -971,7 +1272,6 @@ private fun ElementumStreamSelectorOverlay(
                                             shape = RoundedCornerShape(8.dp)
                                         )
                                         .onFocusChanged { focused = it.isFocused }
-                                        .focusable()
                                         .clickable { onSelectStream(st, selectedSeason, selectedEpisode) }
                                         .padding(horizontal = 16.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1008,6 +1308,100 @@ private fun ElementumStreamSelectorOverlay(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ElementumPersonCreditsOverlay(
+    person: ElementumPerson,
+    config: ElementumConfig,
+    lang: String,
+    jellyfinTmdbIds: Set<String>,
+    onDismiss: () -> Unit,
+    onSelectItem: (ElementumMediaItem) -> Unit
+) {
+    val s = LocalStrings.current
+    var credits by remember { mutableStateOf<ElementumPersonCredits?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var showType by remember { mutableStateOf("movies") }
+
+    BackHandler { onDismiss() }
+
+    LaunchedEffect(person.tmdbId) {
+        loading = true
+        error = null
+        ElementumClient.getPersonCredits(config, person.tmdbId, lang)
+            .onSuccess {
+                credits = it
+                if (it.movies.isEmpty() && it.shows.isNotEmpty()) showType = "shows"
+            }
+            .onFailure { error = it.message ?: "Error" }
+        loading = false
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.92f))
+            .padding(36.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.90f),
+            shape = RoundedCornerShape(14.dp),
+            color = CinefinColors.Surface,
+            border = BorderStroke(1.dp, CinefinColors.Border)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (s.isEnglish) "FILMOGRAPHY" else "FILMOGRAFÍA",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CinefinColors.Accent
+                        )
+                        Text(person.name, style = MaterialTheme.typography.headlineMedium)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        credits?.let { c ->
+                            CinefinFilterChip(
+                                label = "${if (s.isEnglish) "Movies" else "Películas"} (${c.movies.size})",
+                                selected = showType == "movies",
+                                onClick = { showType = "movies" }
+                            )
+                            CinefinFilterChip(
+                                label = "Series (${c.shows.size})",
+                                selected = showType == "shows",
+                                onClick = { showType = "shows" }
+                            )
+                        }
+                        CinefinButton(text = s.close, icon = Icons.Rounded.Close, primary = false, onClick = onDismiss)
+                    }
+                }
+                when {
+                    loading -> CinefinLoadingView(if (s.isEnglish) "Loading filmography…" else "Cargando filmografía…")
+                    error != null -> CinefinErrorView(error ?: "Error", onRetry = onDismiss)
+                    else -> {
+                        val list = if (showType == "shows") credits?.shows.orEmpty() else credits?.movies.orEmpty()
+                        if (list.isEmpty()) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(if (s.isEnglish) "No titles found." else "Sin títulos.", color = CinefinColors.TextSecondary)
+                            }
+                        } else {
+                            ElementumGrid(items = list, jellyfinTmdbIds = jellyfinTmdbIds, onSelect = onSelectItem)
                         }
                     }
                 }

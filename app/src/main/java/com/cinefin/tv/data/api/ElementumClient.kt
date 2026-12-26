@@ -56,6 +56,29 @@ data class ElementumMediaPage(
     val hasMore: Boolean
 )
 
+data class ElementumGenre(
+    val id: Int,
+    val name: String
+)
+
+data class ElementumPerson(
+    val tmdbId: Int,
+    val name: String,
+    val role: String?,
+    val profileUrl: String?
+)
+
+data class ElementumMediaDetail(
+    val tagline: String?,
+    val director: ElementumPerson?,
+    val cast: List<ElementumPerson>
+)
+
+data class ElementumPersonCredits(
+    val movies: List<ElementumMediaItem>,
+    val shows: List<ElementumMediaItem>
+)
+
 data class ElementumEpisode(
     val season: Int,
     val episode: Int,
@@ -258,6 +281,22 @@ object ElementumClient {
         }
     }
 
+    suspend fun getGenres(
+        cfg: ElementumConfig,
+        media: String, // "movies" | "shows"
+        lang: String = "es"
+    ): Result<List<ElementumGenre>> =
+        getJson(cfg, "/$media/genres?lang=$lang").mapCatching { body ->
+            val trimmed = body.trim()
+            val arr = if (trimmed.startsWith("[")) JSONArray(trimmed) else JSONObject(trimmed).optJSONArray("genres") ?: JSONArray()
+            (0 until arr.length()).mapNotNull { i ->
+                val g = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = g.optInt("id", 0)
+                val name = g.optString("name", "").trim()
+                if (id <= 0 || name.isBlank()) null else ElementumGenre(id, name)
+            }.distinctBy { it.id }
+        }
+
     suspend fun getListPage(
         cfg: ElementumConfig,
         media: String, // "movies" | "shows"
@@ -265,11 +304,13 @@ object ElementumClient {
         lang: String = "es",
         page: Int = 1,
         limit: Int = 28,
-        genre: Int? = null
+        genre: Int? = null,
+        year: Int? = null
     ): Result<ElementumMediaPage> {
         val fallbackType = if (media == "shows") "show" else "movie"
         val genreParam = if (genre != null && genre > 0) "&genre=$genre" else ""
-        return getJson(cfg, "/$media/lists/$list?page=$page&limit=$limit&lang=$lang$genreParam").mapCatching { body ->
+        val yearParam = if (year != null && year in 1870..2100) "&year=$year" else ""
+        return getJson(cfg, "/$media/lists/$list?page=$page&limit=$limit&lang=$lang$genreParam$yearParam").mapCatching { body ->
             val arr = extractItemsArray(body)
             val parsed = (0 until arr.length()).mapNotNull { i ->
                 arr.optJSONObject(i)?.let { parseMediaItem(it, fallbackType) }
@@ -335,6 +376,68 @@ object ElementumClient {
         lang: String = "es",
         page: Int = 1
     ): Result<List<ElementumMediaItem>> = searchPage(cfg, query, type, lang, page).map { it.items }
+
+    suspend fun getMediaDetail(
+        cfg: ElementumConfig,
+        media: String, // "movies" | "shows"
+        tmdbId: Int,
+        lang: String = "es"
+    ): Result<ElementumMediaDetail> =
+        getJson(cfg, "/$media/$tmdbId?lang=$lang").mapCatching { body ->
+            val j = JSONObject(body)
+            val tagline = j.optString("tagline", "").takeIf { it.isNotBlank() }
+            val crewArr = j.optJSONArray("crew") ?: JSONArray()
+            var director: ElementumPerson? = null
+            for (i in 0 until crewArr.length()) {
+                val c = crewArr.optJSONObject(i) ?: continue
+                val job = c.optString("job", "")
+                if (job.equals("Director", ignoreCase = true) || (director == null && job.equals("Creator", ignoreCase = true))) {
+                    val id = c.optInt("tmdb_id", 0)
+                    val name = c.optString("name", "").trim()
+                    if (id > 0 && name.isNotBlank()) {
+                        director = ElementumPerson(
+                            tmdbId = id,
+                            name = name,
+                            role = job.ifBlank { null },
+                            profileUrl = c.optString("profile", "").takeIf { it.startsWith("http") }
+                        )
+                        if (job.equals("Director", ignoreCase = true)) break
+                    }
+                }
+            }
+            val castArr = j.optJSONArray("cast") ?: JSONArray()
+            val cast = (0 until minOf(castArr.length(), 10)).mapNotNull { i ->
+                val c = castArr.optJSONObject(i) ?: return@mapNotNull null
+                val id = c.optInt("tmdb_id", 0)
+                val name = c.optString("name", "").trim()
+                if (id <= 0 || name.isBlank()) null
+                else ElementumPerson(
+                    tmdbId = id,
+                    name = name,
+                    role = c.optString("character", "").takeIf { it.isNotBlank() },
+                    profileUrl = c.optString("profile", "").takeIf { it.startsWith("http") }
+                )
+            }
+            ElementumMediaDetail(tagline = tagline, director = director, cast = cast)
+        }
+
+    suspend fun getPersonCredits(
+        cfg: ElementumConfig,
+        personTmdbId: Int,
+        lang: String = "es"
+    ): Result<ElementumPersonCredits> =
+        getJson(cfg, "/people/$personTmdbId/credits?lang=$lang").mapCatching { body ->
+            val j = JSONObject(body)
+            val mArr = j.optJSONArray("movies") ?: JSONArray()
+            val sArr = j.optJSONArray("shows") ?: JSONArray()
+            val movies = (0 until mArr.length()).mapNotNull { i ->
+                mArr.optJSONObject(i)?.let { parseMediaItem(it, "movie") }
+            }.distinctBy { it.tmdbId }
+            val shows = (0 until sArr.length()).mapNotNull { i ->
+                sArr.optJSONObject(i)?.let { parseMediaItem(it, "show") }
+            }.distinctBy { it.tmdbId }
+            ElementumPersonCredits(movies = movies, shows = shows)
+        }
 
     suspend fun getShowSeasons(cfg: ElementumConfig, tmdbId: Int, lang: String = "es"): Result<List<Int>> =
         getJson(cfg, "/shows/$tmdbId?lang=$lang").mapCatching { body ->

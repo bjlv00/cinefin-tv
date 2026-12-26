@@ -31,7 +31,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.cinefin.tv.data.api.ElementumClient
 import com.cinefin.tv.data.api.ElementumConfig
+import com.cinefin.tv.data.local.ElementumContinueItem
 import com.cinefin.tv.data.model.BaseItemDto
 import com.cinefin.tv.data.remote.RemoteSearchServer
 import com.cinefin.tv.ui.components.CinefinSidebarRail
@@ -202,7 +204,40 @@ private fun CinefinRoot(
         )
     }
 
+    // Active Elementum torrents counter (lightweight background poll only when Elementum is enabled)
+    var activeTorrentsCount by remember { mutableStateOf(0) }
+    LaunchedEffect(session.elementumEnabled, elementumConfig.normalizedBase) {
+        if (!session.elementumEnabled || !elementumConfig.isConfigured) {
+            activeTorrentsCount = 0
+            return@LaunchedEffect
+        }
+        while (true) {
+            ElementumClient.getTorrents(elementumConfig)
+                .onSuccess { list ->
+                    activeTorrentsCount = list.count { !it.status.contains("pause", true) && it.progress < 100f }
+                }
+            delay(15_000L)
+        }
+    }
+
+    // Jellyfin library TMDB IDs (to badge items in Elementum that are already in your library)
+    var jellyfinTmdbIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(session.userId, session.serverUrl, session.elementumEnabled) {
+        if (session.isAuthenticated && session.elementumEnabled) {
+            jellyfinTmdbIds = repository.getLibraryTmdbIds()
+        }
+    }
+
     if (current is AppDestination.ElementumPlayer) {
+        val savedPref = remember(current.type, current.tmdbId) {
+            repository.prefs.getElementumTrackPref(current.type, current.tmdbId)
+        }
+        val savedOffset = remember(current.type, current.tmdbId, current.season, current.episode) {
+            repository.prefs.getElementumSubOffset(current.type, current.tmdbId, current.season, current.episode)
+        }
+        val resumeMs = remember(current.type, current.tmdbId, current.season, current.episode) {
+            repository.prefs.getElementumResumePosition(current.type, current.tmdbId, current.season, current.episode)
+        }
         ElementumPlayerScreen(
             config = elementumConfig,
             title = current.title,
@@ -212,10 +247,41 @@ private fun CinefinRoot(
             season = current.season,
             episode = current.episode,
             streamName = current.streamName,
+            preferredAudioLang = session.preferredAudioLang,
             preferredSubLang = session.preferredSubtitleLang,
             subtitleStyle = session.subtitleStyle,
             subtitleSizeSp = session.subtitleSizeSp,
+            subtitlePosition = session.subtitlePosition,
+            initialPositionMs = resumeMs,
+            savedAudioLang = savedPref?.audioLang,
+            savedSubLang = savedPref?.subLang,
+            savedSubDisabled = savedPref?.subDisabled ?: false,
+            initialSubOffsetMs = savedOffset,
             onSubtitleSizeChange = { size -> repository.prefs.updatePlayerSettings(subtitleSizeSp = size) },
+            onSubtitleStyleChange = { style -> repository.prefs.updatePlayerSettings(subtitleStyle = style) },
+            onSubtitlePositionChange = { pos -> repository.prefs.updatePlayerSettings(subtitlePosition = pos) },
+            onTrackPrefChange = { aLang, sLang, sDis ->
+                repository.prefs.saveElementumTrackPref(current.type, current.tmdbId, aLang, sLang, sDis)
+            },
+            onSubOffsetChange = { off ->
+                repository.prefs.saveElementumSubOffset(current.type, current.tmdbId, current.season, current.episode, off)
+            },
+            onSaveProgress = { posMs, durMs ->
+                repository.prefs.saveElementumProgress(
+                    ElementumContinueItem(
+                        tmdbId = current.tmdbId,
+                        type = current.type,
+                        title = current.title.replace(Regex(" · T\\d+E\\d+$"), ""),
+                        season = current.season,
+                        episode = current.episode,
+                        positionMs = posMs,
+                        durationMs = durMs,
+                        posterUrl = current.posterUrl,
+                        year = current.year,
+                        rating = current.rating
+                    )
+                )
+            },
             onExit = { navigator.pop() }
         )
         return@CompositionLocalProvider
@@ -337,7 +403,8 @@ private fun CinefinRoot(
                 CinefinSidebarRail(
                     selectedTab = activeTab,
                     onSelectTab = { navigator.selectTab(it) },
-                    showElementum = session.elementumEnabled && session.elementumUrl.isNotBlank()
+                    showElementum = session.elementumEnabled && session.elementumUrl.isNotBlank(),
+                    elementumActiveCount = activeTorrentsCount
                 )
             }
 
@@ -390,8 +457,12 @@ private fun CinefinRoot(
                         TopTab.ELEMENTUM -> ElementumScreen(
                             config = elementumConfig,
                             favorites = remember(session.elementumFavoritesJson) { repository.prefs.getElementumFavorites() },
+                            continueItems = remember(session.elementumContinueJson) { repository.prefs.getElementumContinue() },
+                            jellyfinTmdbIds = jellyfinTmdbIds,
+                            preferredAudioLang = session.preferredAudioLang,
+                            activeTorrentsCount = activeTorrentsCount,
                             onToggleFavorite = { repository.prefs.toggleElementumFavorite(it) },
-                            onPlayStream = { title, uri, type, tmdbId, season, episode, streamName ->
+                            onPlayStream = { title, uri, type, tmdbId, season, episode, streamName, posterUrl, year, rating ->
                                 navigator.navigate(
                                     AppDestination.ElementumPlayer(
                                         title = title,
@@ -400,7 +471,10 @@ private fun CinefinRoot(
                                         tmdbId = tmdbId,
                                         season = season,
                                         episode = episode,
-                                        streamName = streamName
+                                        streamName = streamName,
+                                        posterUrl = posterUrl,
+                                        year = year,
+                                        rating = rating
                                     )
                                 )
                             }

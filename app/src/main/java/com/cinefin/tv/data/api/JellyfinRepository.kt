@@ -1070,6 +1070,39 @@ class JellyfinRepository(
         if (!resp.isSuccessful) throw IllegalStateException("No se pudo descargar (HTTP ${resp.code()})")
     }
 
+    suspend fun getLibraryTmdbIds(): Set<String> = runCatching {
+        val api = apiFor()
+        val uid = session.userId
+        val out = HashSet<String>()
+        val movies = runCatching {
+            api.getItems(
+                userId = uid,
+                includeItemTypes = "Movie",
+                recursive = true,
+                fields = "ProviderIds",
+                limit = 5000
+            )
+        }.getOrNull()?.items.orEmpty()
+        movies.forEach { m ->
+            val tmdb = m.providerIds?.get("Tmdb")?.trim()
+            if (!tmdb.isNullOrBlank()) out.add("movie-$tmdb")
+        }
+        val shows = runCatching {
+            api.getItems(
+                userId = uid,
+                includeItemTypes = "Series",
+                recursive = true,
+                fields = "ProviderIds",
+                limit = 2000
+            )
+        }.getOrNull()?.items.orEmpty()
+        shows.forEach { s ->
+            val tmdb = s.providerIds?.get("Tmdb")?.trim()
+            if (!tmdb.isNullOrBlank()) out.add("show-$tmdb")
+        }
+        out
+    }.getOrDefault(emptySet())
+
     suspend fun getNextEpisode(seriesId: String, currentEpisodeId: String): BaseItemDto? = runCatching {
         val all = apiFor().getEpisodes(seriesId, session.userId)
         val idx = all.items.indexOfFirst { it.id == currentEpisodeId }

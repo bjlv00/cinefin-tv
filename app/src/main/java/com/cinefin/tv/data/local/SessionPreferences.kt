@@ -44,6 +44,7 @@ data class SessionState(
     val preferredSubtitleLang: String = "spa",
     val subtitleSizeSp: Float = 22f,
     val subtitleStyle: String = "shadow", // shadow, box, yellow
+    val subtitlePosition: String = "low", // low, mid, high
     // UI & Screensaver
     val screensaverMinutes: Int = 5,
     val showRatingsOnCards: Boolean = true,
@@ -53,11 +54,32 @@ data class SessionState(
     val elementumUrl: String = "",
     val elementumUsername: String = "",
     val elementumPassword: String = "",
-    val elementumFavoritesJson: String = "[]"
+    val elementumFavoritesJson: String = "[]",
+    val elementumContinueJson: String = "[]"
 ) {
     val isAuthenticated: Boolean
         get() = serverUrl.isNotBlank() && accessToken.isNotBlank() && userId.isNotBlank()
 }
+
+data class ElementumContinueItem(
+    val tmdbId: Int,
+    val type: String, // "movie" | "show" | "episode"
+    val title: String,
+    val season: Int? = null,
+    val episode: Int? = null,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val posterUrl: String? = null,
+    val year: Int? = null,
+    val rating: Float? = null,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+data class ElementumTrackPref(
+    val audioLang: String? = null,
+    val subLang: String? = null,
+    val subDisabled: Boolean = false
+)
 
 class SessionPreferences(context: Context) {
     private val prefs: SharedPreferences =
@@ -135,6 +157,7 @@ class SessionPreferences(context: Context) {
             preferredSubtitleLang = prefs.getString(KEY_PREF_SUB_LANG, "spa") ?: "spa",
             subtitleSizeSp = prefs.getFloat(KEY_SUBTITLE_SIZE_SP, 22f),
             subtitleStyle = prefs.getString(KEY_SUB_STYLE, "shadow") ?: "shadow",
+            subtitlePosition = prefs.getString(KEY_SUB_POSITION, "low") ?: "low",
             screensaverMinutes = prefs.getInt(KEY_SCREENSAVER_MINUTES, 5),
             showRatingsOnCards = prefs.getBoolean(KEY_SHOW_RATINGS_CARDS, true),
             appLanguage = prefs.getString(KEY_APP_LANGUAGE, "es") ?: "es",
@@ -142,7 +165,8 @@ class SessionPreferences(context: Context) {
             elementumUrl = prefs.getString(KEY_ELEMENTUM_URL, "") ?: "",
             elementumUsername = prefs.getString(KEY_ELEMENTUM_USER, "") ?: "",
             elementumPassword = prefs.getString(KEY_ELEMENTUM_PASS, "") ?: "",
-            elementumFavoritesJson = prefs.getString(KEY_ELEMENTUM_FAVORITES, "[]") ?: "[]"
+            elementumFavoritesJson = prefs.getString(KEY_ELEMENTUM_FAVORITES, "[]") ?: "[]",
+            elementumContinueJson = prefs.getString(KEY_ELEMENTUM_CONTINUE, "[]") ?: "[]"
         )
     }
 
@@ -212,6 +236,7 @@ class SessionPreferences(context: Context) {
         preferredSubtitleLang: String = current.preferredSubtitleLang,
         subtitleSizeSp: Float = current.subtitleSizeSp,
         subtitleStyle: String = current.subtitleStyle,
+        subtitlePosition: String = current.subtitlePosition,
         screensaverMinutes: Int = current.screensaverMinutes,
         showRatingsOnCards: Boolean = current.showRatingsOnCards,
         appLanguage: String = current.appLanguage
@@ -232,6 +257,7 @@ class SessionPreferences(context: Context) {
             .putString(KEY_PREF_SUB_LANG, preferredSubtitleLang)
             .putFloat(KEY_SUBTITLE_SIZE_SP, subtitleSizeSp)
             .putString(KEY_SUB_STYLE, subtitleStyle)
+            .putString(KEY_SUB_POSITION, subtitlePosition)
             .putInt(KEY_SCREENSAVER_MINUTES, screensaverMinutes)
             .putBoolean(KEY_SHOW_RATINGS_CARDS, showRatingsOnCards)
             .putString(KEY_APP_LANGUAGE, appLanguage)
@@ -311,6 +337,151 @@ class SessionPreferences(context: Context) {
         return added
     }
 
+    // ---- Elementum Continue Watching / Resume ----
+    fun getElementumContinue(): List<ElementumContinueItem> {
+        val raw = prefs.getString(KEY_ELEMENTUM_CONTINUE, "[]") ?: "[]"
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optInt("tmdbId", 0)
+                val title = o.optString("title", "")
+                if (id <= 0 || title.isBlank()) null
+                else ElementumContinueItem(
+                    tmdbId = id,
+                    type = o.optString("type", "movie"),
+                    title = title,
+                    season = o.optInt("season", 0).takeIf { it > 0 },
+                    episode = o.optInt("episode", 0).takeIf { it > 0 },
+                    positionMs = o.optLong("positionMs", 0L),
+                    durationMs = o.optLong("durationMs", 0L),
+                    posterUrl = o.optString("posterUrl", "").takeIf { it.isNotBlank() },
+                    year = o.optInt("year", 0).takeIf { it > 0 },
+                    rating = o.optDouble("rating", 0.0).toFloat().takeIf { it > 0f },
+                    updatedAt = o.optLong("updatedAt", 0L)
+                )
+            }.sortedByDescending { it.updatedAt }
+        }.getOrDefault(emptyList())
+    }
+
+    fun getElementumResumePosition(type: String, tmdbId: Int, season: Int? = null, episode: Int? = null): Long {
+        val match = getElementumContinue().firstOrNull {
+            it.type == type && it.tmdbId == tmdbId && it.season == season && it.episode == episode
+        } ?: return 0L
+        if (match.durationMs > 0L && match.positionMs.toFloat() / match.durationMs.toFloat() > 0.94f) return 0L
+        return if (match.positionMs >= 15_000L) match.positionMs else 0L
+    }
+
+    fun saveElementumProgress(item: ElementumContinueItem) {
+        val list = getElementumContinue().toMutableList()
+        list.removeAll { it.type == item.type && it.tmdbId == item.tmdbId && it.season == item.season && it.episode == item.episode }
+        val completed = item.durationMs > 0L && item.positionMs.toFloat() / item.durationMs.toFloat() > 0.94f
+        if (!completed && item.positionMs >= 10_000L) {
+            list.add(0, item.copy(updatedAt = System.currentTimeMillis()))
+        }
+        val trimmed = list.take(24)
+        val arr = JSONArray()
+        trimmed.forEach { m ->
+            arr.put(
+                JSONObject().apply {
+                    put("tmdbId", m.tmdbId)
+                    put("type", m.type)
+                    put("title", m.title)
+                    put("season", m.season ?: 0)
+                    put("episode", m.episode ?: 0)
+                    put("positionMs", m.positionMs)
+                    put("durationMs", m.durationMs)
+                    put("posterUrl", m.posterUrl ?: "")
+                    put("year", m.year ?: 0)
+                    put("rating", (m.rating ?: 0f).toDouble())
+                    put("updatedAt", m.updatedAt)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_ELEMENTUM_CONTINUE, arr.toString()).apply()
+        _state.value = readState()
+    }
+
+    fun removeElementumContinue(type: String, tmdbId: Int, season: Int? = null, episode: Int? = null) {
+        val list = getElementumContinue().filterNot {
+            it.type == type && it.tmdbId == tmdbId && it.season == season && it.episode == episode
+        }
+        val arr = JSONArray()
+        list.forEach { m ->
+            arr.put(
+                JSONObject().apply {
+                    put("tmdbId", m.tmdbId)
+                    put("type", m.type)
+                    put("title", m.title)
+                    put("season", m.season ?: 0)
+                    put("episode", m.episode ?: 0)
+                    put("positionMs", m.positionMs)
+                    put("durationMs", m.durationMs)
+                    put("posterUrl", m.posterUrl ?: "")
+                    put("year", m.year ?: 0)
+                    put("rating", (m.rating ?: 0f).toDouble())
+                    put("updatedAt", m.updatedAt)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_ELEMENTUM_CONTINUE, arr.toString()).apply()
+        _state.value = readState()
+    }
+
+    // ---- Elementum Per-Series / Per-Title Track Preferences ----
+    private fun trackPrefKey(type: String, tmdbId: Int): String =
+        "${if (type == "episode") "show" else type}-$tmdbId"
+
+    fun getElementumTrackPref(type: String, tmdbId: Int): ElementumTrackPref? {
+        val raw = prefs.getString(KEY_ELEMENTUM_TRACK_PREFS, "{}") ?: "{}"
+        return runCatching {
+            val root = JSONObject(raw)
+            val o = root.optJSONObject(trackPrefKey(type, tmdbId)) ?: return@runCatching null
+            ElementumTrackPref(
+                audioLang = o.optString("audioLang", "").takeIf { it.isNotBlank() },
+                subLang = o.optString("subLang", "").takeIf { it.isNotBlank() },
+                subDisabled = o.optBoolean("subDisabled", false)
+            )
+        }.getOrNull()
+    }
+
+    fun saveElementumTrackPref(
+        type: String,
+        tmdbId: Int,
+        audioLang: String? = null,
+        subLang: String? = null,
+        subDisabled: Boolean? = null
+    ) {
+        val key = trackPrefKey(type, tmdbId)
+        val raw = prefs.getString(KEY_ELEMENTUM_TRACK_PREFS, "{}") ?: "{}"
+        val root = runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+        val existing = root.optJSONObject(key) ?: JSONObject()
+        if (audioLang != null) existing.put("audioLang", audioLang)
+        if (subLang != null) existing.put("subLang", subLang)
+        if (subDisabled != null) existing.put("subDisabled", subDisabled)
+        root.put(key, existing)
+        prefs.edit().putString(KEY_ELEMENTUM_TRACK_PREFS, root.toString()).apply()
+    }
+
+    // ---- Per-Title Subtitle Offset Memory ----
+    private fun subOffsetKey(type: String, tmdbId: Int, season: Int?, episode: Int?): String =
+        if (season != null && episode != null) "$type-$tmdbId-s${season}e${episode}" else "$type-$tmdbId"
+
+    fun getElementumSubOffset(type: String, tmdbId: Int, season: Int?, episode: Int?): Long {
+        val raw = prefs.getString(KEY_ELEMENTUM_SUB_OFFSETS, "{}") ?: "{}"
+        return runCatching {
+            JSONObject(raw).optLong(subOffsetKey(type, tmdbId, season, episode), 0L)
+        }.getOrDefault(0L)
+    }
+
+    fun saveElementumSubOffset(type: String, tmdbId: Int, season: Int?, episode: Int?, offsetMs: Long) {
+        val raw = prefs.getString(KEY_ELEMENTUM_SUB_OFFSETS, "{}") ?: "{}"
+        val root = runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+        val key = subOffsetKey(type, tmdbId, season, episode)
+        if (offsetMs == 0L) root.remove(key) else root.put(key, offsetMs)
+        prefs.edit().putString(KEY_ELEMENTUM_SUB_OFFSETS, root.toString()).apply()
+    }
+
     fun clearSession(keepServerUrl: Boolean = true, removeFromSaved: Boolean = false) {
         val currentUser = current.userId
         val currentServer = current.serverUrl
@@ -354,6 +525,7 @@ class SessionPreferences(context: Context) {
         private const val KEY_PREF_SUB_LANG = "pref_sub_lang"
         private const val KEY_SUBTITLE_SIZE_SP = "subtitle_size_sp"
         private const val KEY_SUB_STYLE = "sub_style"
+        private const val KEY_SUB_POSITION = "sub_position"
         private const val KEY_SCREENSAVER_MINUTES = "screensaver_minutes"
         private const val KEY_SHOW_RATINGS_CARDS = "show_ratings_cards"
         private const val KEY_APP_LANGUAGE = "app_language"
@@ -362,5 +534,8 @@ class SessionPreferences(context: Context) {
         private const val KEY_ELEMENTUM_USER = "elementum_user"
         private const val KEY_ELEMENTUM_PASS = "elementum_pass"
         private const val KEY_ELEMENTUM_FAVORITES = "elementum_favorites"
+        private const val KEY_ELEMENTUM_CONTINUE = "elementum_continue"
+        private const val KEY_ELEMENTUM_TRACK_PREFS = "elementum_track_prefs"
+        private const val KEY_ELEMENTUM_SUB_OFFSETS = "elementum_sub_offsets"
     }
 }
