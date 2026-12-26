@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -112,8 +114,10 @@ fun HomeScreen(
 
     val data = feed ?: return
     val currentHero = data.heroItems.getOrNull(heroIndex % data.heroItems.size.coerceAtLeast(1))
+    val listState = rememberLazyListState()
 
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .background(CinefinColors.Background),
@@ -131,7 +135,10 @@ fun HomeScreen(
                     activeIndex = heroIndex % data.heroItems.size.coerceAtLeast(1),
                     onPlay = { onPlayItem(currentHero) },
                     onDetails = { onOpenItem(currentHero) },
-                    onRandom = onOpenRandomPicker
+                    onRandom = onOpenRandomPicker,
+                    onHeroFocused = {
+                        scope.launch { listState.animateScrollToItem(0) }
+                    }
                 )
             }
         }
@@ -455,7 +462,8 @@ private fun EditorialHero(
     activeIndex: Int,
     onPlay: () -> Unit,
     onDetails: () -> Unit,
-    onRandom: () -> Unit
+    onRandom: () -> Unit,
+    onHeroFocused: () -> Unit = {}
 ) {
     Box(
         modifier = Modifier
@@ -625,6 +633,7 @@ private fun EditorialHero(
             Spacer(Modifier.height(18.dp))
 
             Row(
+                modifier = Modifier.onFocusChanged { if (it.hasFocus) onHeroFocused() },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {

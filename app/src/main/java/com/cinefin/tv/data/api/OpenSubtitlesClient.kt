@@ -252,8 +252,9 @@ object OpenSubtitlesClient {
 
     private fun decodeSubtitleText(bytes: ByteArray): String {
         val utf8 = String(bytes, Charsets.UTF_8)
-        return if (utf8.contains('\uFFFD')) {
+        val raw = if (utf8.contains('\uFFFD')) {
             String(bytes, charset("windows-1252"))
         } else utf8
+        return raw.removePrefix("\uFEFF").replace("\r\n", "\n").replace("\r", "\n").trimStart()
     }
 }
