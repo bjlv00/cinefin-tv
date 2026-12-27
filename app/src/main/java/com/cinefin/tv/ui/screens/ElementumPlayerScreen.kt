@@ -92,6 +92,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -193,7 +194,9 @@ fun ElementumPlayerScreen(
         val httpFactory = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
         // Wrap with DefaultDataSource so ExoPlayer can read BOTH http(s):// streams AND file:// OpenSubtitles SRT/VTT files
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
-        ExoPlayer.Builder(context)
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
             .apply { playWhenReady = true }
@@ -662,14 +665,22 @@ fun ElementumPlayerScreen(
     }
 
     val popupFirstFocus = remember { FocusRequester() }
+    val playPauseFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
-    LaunchedEffect(panel) {
-        if (panel != ElPlayerPanel.NONE) {
-            delay(80)
-            runCatching { popupFirstFocus.requestFocus() }
-        } else {
-            delay(60)
-            runCatching { focusRequester.requestFocus() }
+    LaunchedEffect(panel, hudVisible, streamReadyUrl) {
+        when {
+            panel != ElPlayerPanel.NONE -> {
+                delay(80)
+                runCatching { popupFirstFocus.requestFocus() }
+            }
+            hudVisible && streamReadyUrl != null -> {
+                delay(60)
+                runCatching { playPauseFocus.requestFocus() }
+            }
+            else -> {
+                delay(60)
+                runCatching { focusRequester.requestFocus() }
+            }
         }
     }
 
@@ -724,6 +735,9 @@ fun ElementumPlayerScreen(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         useController = false
+                        isFocusable = false
+                        isFocusableInTouchMode = false
+                        descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
                         player = exoPlayer
                         subtitleView?.apply {
                             setApplyEmbeddedStyles(false)
@@ -910,6 +924,7 @@ fun ElementumPlayerScreen(
                                 text = if (isPlaying) s.pause else s.play,
                                 icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 primary = true,
+                                modifier = Modifier.focusRequester(playPauseFocus),
                                 onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play(); hudTick++ }
                             )
                             CinefinButton("-15s", { exoPlayer.seekTo((exoPlayer.currentPosition - 15_000L).coerceAtLeast(0L)); hudTick++ }, icon = Icons.Rounded.Replay10, primary = false)
