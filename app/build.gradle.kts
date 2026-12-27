@@ -13,8 +13,8 @@ android {
         applicationId = "com.cinefin.tv"
         minSdk = 24
         targetSdk = 35
-        versionCode = 20
-        versionName = "1.4.3"
+        versionCode = 21
+        versionName = "1.4.4"
 
         resourceConfigurations += listOf("es", "en")
 

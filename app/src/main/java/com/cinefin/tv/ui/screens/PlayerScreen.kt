@@ -251,7 +251,7 @@ fun PlayerScreen(
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
 
         val renderersFactory = DefaultRenderersFactory(context)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setSeekBackIncrementMs(sessionSettings.skipBackSeconds * 1000L)
@@ -597,7 +597,14 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                errorMessage = "Error de reproducción (${error.errorCodeName}). Puedes probar el modo transcodificación."
+                if (!forceTranscode) {
+                    // Zero-click automatic fallback to server HLS transcoding
+                    errorMessage = null
+                    isBuffering = true
+                    forceTranscode = true
+                } else {
+                    errorMessage = "Error de reproducción (${error.errorCodeName})."
+                }
             }
         }
         exoPlayer.addListener(listener)

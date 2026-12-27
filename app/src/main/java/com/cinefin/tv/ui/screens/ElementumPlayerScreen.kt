@@ -195,7 +195,7 @@ fun ElementumPlayerScreen(
         // Wrap with DefaultDataSource so ExoPlayer can read BOTH http(s):// streams AND file:// OpenSubtitles SRT/VTT files
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
         val renderersFactory = DefaultRenderersFactory(context)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
