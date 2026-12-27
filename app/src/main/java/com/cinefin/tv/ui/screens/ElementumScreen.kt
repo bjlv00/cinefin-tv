@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -69,6 +70,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -993,8 +996,15 @@ private fun ElementumStreamSelectorOverlay(
     var streamFilter by remember { mutableStateOf("all") } // all | 4k | 1080p | es | seeds10
     var loadingStreams by remember { mutableStateOf(false) }
     var streamError by remember { mutableStateOf<String?>(null) }
+    val closeFocus = remember { FocusRequester() }
+    val seasonsRowState = rememberLazyListState()
+    val episodesRowState = rememberLazyListState()
 
     BackHandler { onDismiss() }
+    LaunchedEffect(Unit) {
+        delay(80)
+        runCatching { closeFocus.requestFocus() }
+    }
 
     fun streamMatchesLang(st: ElementumStream, code: String): Boolean {
         val hay = "${st.language.orEmpty()} ${st.name}".lowercase()
@@ -1145,7 +1155,7 @@ private fun ElementumStreamSelectorOverlay(
                         }
                     }
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CinefinButton(text = s.close, icon = Icons.Rounded.Close, primary = false, onClick = onDismiss)
+                        CinefinButton(text = s.close, icon = Icons.Rounded.Close, primary = false, modifier = Modifier.focusRequester(closeFocus), onClick = onDismiss)
                         CinefinButton(
                             text = if (isFavorite) s.inFavorites else s.favorite,
                             icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -1156,35 +1166,88 @@ private fun ElementumStreamSelectorOverlay(
                 }
 
                 if (item.type == "show" && seasons.isNotEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(seasons) { sn ->
-                            CinefinFilterChip(
-                                label = if (s.isEnglish) "Season $sn" else "Temporada $sn",
-                                selected = selectedSeason == sn,
-                                onClick = {
-                                    selectedSeason = sn
-                                    scope.launch {
-                                        val eps = ElementumClient.getSeasonEpisodes(config, item.tmdbId, sn, lang).getOrDefault(emptyList())
-                                        episodes = eps
-                                        val firstEp = eps.firstOrNull()?.episode
-                                        selectedEpisode = firstEp
-                                        if (firstEp != null) loadStreams(sn, firstEp)
-                                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (seasons.size > 5) {
+                            CinefinFilterChip("‹", false, onClick = {
+                                scope.launch {
+                                    val target = (seasonsRowState.firstVisibleItemIndex - 3).coerceAtLeast(0)
+                                    seasonsRowState.animateScrollToItem(target)
                                 }
-                            )
+                            })
+                        }
+                        LazyRow(
+                            state = seasonsRowState,
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(seasons) { sn ->
+                                CinefinFilterChip(
+                                    label = if (s.isEnglish) "Season $sn" else "Temporada $sn",
+                                    selected = selectedSeason == sn,
+                                    onClick = {
+                                        selectedSeason = sn
+                                        scope.launch {
+                                            val eps = ElementumClient.getSeasonEpisodes(config, item.tmdbId, sn, lang).getOrDefault(emptyList())
+                                            episodes = eps
+                                            val firstEp = eps.firstOrNull()?.episode
+                                            selectedEpisode = firstEp
+                                            runCatching { episodesRowState.scrollToItem(0) }
+                                            if (firstEp != null) loadStreams(sn, firstEp)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        if (seasons.size > 5) {
+                            CinefinFilterChip("›", false, onClick = {
+                                scope.launch {
+                                    val target = (seasonsRowState.firstVisibleItemIndex + 3).coerceAtMost((seasons.size - 1).coerceAtLeast(0))
+                                    seasonsRowState.animateScrollToItem(target)
+                                }
+                            })
                         }
                     }
                     if (episodes.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            itemsIndexed(episodes, key = { idx, it -> "${it.season}-${it.episode}-$idx" }) { _, ep ->
-                                CinefinFilterChip(
-                                    label = "E${ep.episode} · ${ep.title.take(18)}",
-                                    selected = selectedEpisode == ep.episode,
-                                    onClick = {
-                                        selectedEpisode = ep.episode
-                                        loadStreams(selectedSeason, ep.episode)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (episodes.size > 3) {
+                                CinefinFilterChip("‹", false, onClick = {
+                                    scope.launch {
+                                        val target = (episodesRowState.firstVisibleItemIndex - 3).coerceAtLeast(0)
+                                        episodesRowState.animateScrollToItem(target)
                                     }
-                                )
+                                })
+                            }
+                            LazyRow(
+                                state = episodesRowState,
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                itemsIndexed(episodes, key = { idx, it -> "${it.season}-${it.episode}-$idx" }) { _, ep ->
+                                    CinefinFilterChip(
+                                        label = "E${ep.episode} · ${ep.title.take(18)}",
+                                        selected = selectedEpisode == ep.episode,
+                                        onClick = {
+                                            selectedEpisode = ep.episode
+                                            loadStreams(selectedSeason, ep.episode)
+                                        }
+                                    )
+                                }
+                            }
+                            if (episodes.size > 3) {
+                                CinefinFilterChip("›", false, onClick = {
+                                    scope.launch {
+                                        val target = (episodesRowState.firstVisibleItemIndex + 3).coerceAtMost((episodes.size - 1).coerceAtLeast(0))
+                                        episodesRowState.animateScrollToItem(target)
+                                    }
+                                })
                             }
                         }
                     }
