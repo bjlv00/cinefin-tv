@@ -4,12 +4,15 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,6 +40,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,21 +48,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.cinefin.tv.data.api.ElementumClient
+import com.cinefin.tv.data.api.ElementumConfig
+import com.cinefin.tv.data.api.ElementumMediaItem
 import com.cinefin.tv.data.api.JellyfinRepository
 import com.cinefin.tv.data.api.SearchResults
 import com.cinefin.tv.data.model.BaseItemDto
 import com.cinefin.tv.data.remote.RemoteSearchServer
 import com.cinefin.tv.ui.components.CinefinButton
 import com.cinefin.tv.ui.components.CinefinFilmReelLoader
+import com.cinefin.tv.ui.components.CinefinFilterChip
 import com.cinefin.tv.ui.components.CinefinPersonCard
 import com.cinefin.tv.ui.components.CinefinPosterCard
 import com.cinefin.tv.ui.components.CinefinSectionHeader
 import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.theme.CinefinColors
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 
 @Composable
@@ -69,11 +83,19 @@ fun SearchScreen(
     onConsumeRemoteQuery: () -> Unit = {},
     onOpenItem: (BaseItemDto) -> Unit,
     onOpenCollection: (BaseItemDto) -> Unit,
-    onOpenPerson: (String, String) -> Unit
+    onOpenPerson: (String, String) -> Unit,
+    onOpenElementumItem: (ElementumMediaItem) -> Unit = {}
 ) {
+    val session by repository.sessionFlow.collectAsState()
+    val hasElementum = session.elementumEnabled && session.elementumUrl.isNotBlank()
+    var searchSource by remember(hasElementum, session.defaultSearchSource) {
+        mutableStateOf(if (hasElementum && session.defaultSearchSource == "elementum") "elementum" else "jellyfin")
+    }
     var query by remember { mutableStateOf("") }
     val s = LocalStrings.current
     var results by remember { mutableStateOf(SearchResults()) }
+    var elMovies by remember { mutableStateOf<List<ElementumMediaItem>>(emptyList()) }
+    var elShows by remember { mutableStateOf<List<ElementumMediaItem>>(emptyList()) }
     var featuredDirectors by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
@@ -97,16 +119,29 @@ fun SearchScreen(
         featuredDirectors = repository.getDirectors(limit = 24).getOrDefault(emptyList())
     }
 
-    LaunchedEffect(query) {
+    LaunchedEffect(query, searchSource) {
         val term = query.trim()
         if (term.length < 2) {
             results = SearchResults()
+            elMovies = emptyList()
+            elShows = emptyList()
             isSearching = false
             return@LaunchedEffect
         }
         isSearching = true
         delay(320)
-        repository.searchAll(term).onSuccess { results = it }
+        if (searchSource == "elementum" && hasElementum) {
+            val cfg = ElementumConfig(session.elementumUrl, session.elementumUsername, session.elementumPassword)
+            val lang = if (s.isEnglish) "en" else "es"
+            coroutineScope {
+                val mDef = async { ElementumClient.search(cfg, term, "movie", lang).getOrDefault(emptyList()) }
+                val sDef = async { ElementumClient.search(cfg, term, "show", lang).getOrDefault(emptyList()) }
+                elMovies = mDef.await()
+                elShows = sDef.await()
+            }
+        } else {
+            repository.searchAll(term).onSuccess { results = it }
+        }
         isSearching = false
     }
 
@@ -175,6 +210,25 @@ fun SearchScreen(
                 }
             }
 
+            if (hasElementum) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CinefinFilterChip(
+                        label = "Jellyfin",
+                        selected = searchSource == "jellyfin",
+                        onClick = { searchSource = "jellyfin" }
+                    )
+                    CinefinFilterChip(
+                        label = "Elementum",
+                        selected = searchSource == "elementum",
+                        onClick = { searchSource = "elementum" }
+                    )
+                }
+            }
+
             if (showQr && !remoteUrl.isNullOrBlank()) {
                 Spacer(Modifier.height(14.dp))
                 Row(
@@ -227,10 +281,14 @@ fun SearchScreen(
 
         Spacer(Modifier.height(22.dp))
 
-        val hasAnyResult = results.movies.isNotEmpty() ||
-            results.series.isNotEmpty() ||
-            results.collections.isNotEmpty() ||
-            results.people.isNotEmpty()
+        val hasAnyResult = if (searchSource == "elementum" && hasElementum) {
+            elMovies.isNotEmpty() || elShows.isNotEmpty()
+        } else {
+            results.movies.isNotEmpty() ||
+                results.series.isNotEmpty() ||
+                results.collections.isNotEmpty() ||
+                results.people.isNotEmpty()
+        }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -238,7 +296,7 @@ fun SearchScreen(
             verticalArrangement = Arrangement.spacedBy(28.dp)
         ) {
             if (query.trim().length < 2) {
-                if (featuredDirectors.isNotEmpty()) {
+                if (featuredDirectors.isNotEmpty() && searchSource != "elementum") {
                     item(key = "featured_directors") {
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             CinefinSectionHeader(
@@ -278,6 +336,51 @@ fun SearchScreen(
                             style = MaterialTheme.typography.bodyLarge,
                             color = CinefinColors.TextMuted
                         )
+                    }
+                }
+            } else if (searchSource == "elementum" && hasElementum) {
+                if (elMovies.isNotEmpty()) {
+                    item(key = "el_movies") {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            CinefinSectionHeader(
+                                title = if (s.isEnglish) "Movies (Elementum)" else "Películas (Elementum)",
+                                eyebrow = "${elMovies.size} ${if (s.isEnglish) "RESULTS" else "RESULTADOS"}",
+                                modifier = Modifier.padding(horizontal = 42.dp)
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 42.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                items(elMovies, key = { "elm_${it.tmdbId}" }) { elItem ->
+                                    SearchElementumCard(
+                                        item = elItem,
+                                        onClick = { onOpenElementumItem(elItem) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (elShows.isNotEmpty()) {
+                    item(key = "el_shows") {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            CinefinSectionHeader(
+                                title = if (s.isEnglish) "Series (Elementum)" else "Series (Elementum)",
+                                eyebrow = "${elShows.size} ${if (s.isEnglish) "RESULTS" else "RESULTADOS"}",
+                                modifier = Modifier.padding(horizontal = 42.dp)
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 42.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                items(elShows, key = { "els_${it.tmdbId}" }) { elItem ->
+                                    SearchElementumCard(
+                                        item = elItem,
+                                        onClick = { onOpenElementumItem(elItem) }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             } else {
@@ -402,5 +505,59 @@ fun SearchScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SearchElementumCard(
+    item: ElementumMediaItem,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .width(148.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(CinefinColors.SurfaceElevated)
+                .border(
+                    width = if (focused) 2.5.dp else 1.dp,
+                    color = if (focused) CinefinColors.AccentFocus else CinefinColors.Border,
+                    shape = RoundedCornerShape(8.dp)
+                )
+        ) {
+            if (!item.posterUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = item.posterUrl,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        Text(
+            text = item.title,
+            style = MaterialTheme.typography.titleSmall,
+            color = if (focused) CinefinColors.AccentFocus else CinefinColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = listOfNotNull(
+                item.year?.toString(),
+                item.rating?.takeIf { it > 0f }?.let { "★ %.1f".format(it) }
+            ).joinToString(" · "),
+            style = MaterialTheme.typography.labelSmall,
+            color = CinefinColors.TextMuted,
+            maxLines = 1
+        )
     }
 }

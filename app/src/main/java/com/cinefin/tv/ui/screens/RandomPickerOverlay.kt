@@ -119,7 +119,7 @@ fun RandomPickerOverlay(
                     onlyUnwatched = onlyUnwatched,
                     decadeRange = selectedDecade.second,
                     genre = selectedGenre,
-                    limit = 350
+                    limit = 180
                 ).getOrDefault(emptyList()).also { pool = it }
             } else pool
 

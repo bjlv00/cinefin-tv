@@ -35,6 +35,7 @@ data class SessionState(
     val aspectMode: String = "fit", // fit, fill, zoom
     val hudTimeoutSeconds: Int = 5,
     val creditsCountdownSeconds: Int = 30,
+    val defaultSearchSource: String = "jellyfin", // jellyfin | elementum
     // Audio
     val preferredAudioLang: String = "spa",
     val audioChannels: String = "auto", // auto, stereo, surround
@@ -159,6 +160,7 @@ class SessionPreferences(context: Context) {
             aspectMode = prefs.getString(KEY_ASPECT_MODE, "fit") ?: "fit",
             hudTimeoutSeconds = prefs.getInt(KEY_HUD_TIMEOUT_SEC, 5),
             creditsCountdownSeconds = prefs.getInt(KEY_CREDITS_COUNTDOWN_SEC, 30),
+            defaultSearchSource = prefs.getString(KEY_DEFAULT_SEARCH_SOURCE, "jellyfin") ?: "jellyfin",
             preferredAudioLang = prefs.getString(KEY_PREF_AUDIO_LANG, "spa") ?: "spa",
             audioChannels = prefs.getString(KEY_AUDIO_CHANNELS, "auto") ?: "auto",
             audioPassthrough = prefs.getBoolean(KEY_AUDIO_PASSTHROUGH, false),
@@ -239,6 +241,7 @@ class SessionPreferences(context: Context) {
         aspectMode: String = current.aspectMode,
         hudTimeoutSeconds: Int = current.hudTimeoutSeconds,
         creditsCountdownSeconds: Int = current.creditsCountdownSeconds,
+        defaultSearchSource: String = current.defaultSearchSource,
         preferredAudioLang: String = current.preferredAudioLang,
         audioChannels: String = current.audioChannels,
         audioPassthrough: Boolean = current.audioPassthrough,
@@ -261,6 +264,7 @@ class SessionPreferences(context: Context) {
             .putString(KEY_ASPECT_MODE, aspectMode)
             .putInt(KEY_HUD_TIMEOUT_SEC, hudTimeoutSeconds)
             .putInt(KEY_CREDITS_COUNTDOWN_SEC, creditsCountdownSeconds)
+            .putString(KEY_DEFAULT_SEARCH_SOURCE, defaultSearchSource)
             .putString(KEY_PREF_AUDIO_LANG, preferredAudioLang)
             .putString(KEY_AUDIO_CHANNELS, audioChannels)
             .putBoolean(KEY_AUDIO_PASSTHROUGH, audioPassthrough)
@@ -573,6 +577,7 @@ class SessionPreferences(context: Context) {
         private const val KEY_ASPECT_MODE = "aspect_mode"
         private const val KEY_HUD_TIMEOUT_SEC = "hud_timeout_sec"
         private const val KEY_CREDITS_COUNTDOWN_SEC = "credits_countdown_sec"
+        private const val KEY_DEFAULT_SEARCH_SOURCE = "default_search_source"
         private const val KEY_JELLYFIN_TRACK_PREFS = "jellyfin_track_prefs"
         private const val KEY_PREF_AUDIO_LANG = "pref_audio_lang"
         private const val KEY_AUDIO_CHANNELS = "audio_channels"

@@ -719,6 +719,104 @@ class JellyfinRepository(
         apiFor().getItemDetail(session.userId, itemId)
     }
 
+    suspend fun getPersonDetail(personId: String): Result<BaseItemDto> = runCatching {
+        apiFor().getItemDetail(
+            userId = session.userId,
+            itemId = personId,
+            fields = "Overview,PremiereDate,EndDate,ProductionLocations,PrimaryImageTag"
+        )
+    }
+
+    suspend fun getRelatedDirectors(
+        personId: String,
+        directedItems: List<BaseItemDto>,
+        limit: Int = 10
+    ): List<Triple<String, String, Pair<String?, String>>> = runCatching {
+        if (directedItems.isEmpty()) return@runCatching emptyList()
+        val topGenres = directedItems.flatMap { it.genres }
+            .groupingBy { it }.eachCount()
+            .entries.sortedByDescending { it.value }
+            .take(2).map { it.key }
+        val topCountries = directedItems.flatMap { it.normalizedCountries }
+            .groupingBy { it }.eachCount()
+            .entries.sortedByDescending { it.value }
+            .take(2).map { it.key }.toSet()
+        val genreParam = topGenres.joinToString("|").takeIf { it.isNotBlank() }
+        val candidates = apiFor().getItems(
+            userId = session.userId,
+            includeItemTypes = "Movie",
+            recursive = true,
+            genres = genreParam,
+            sortBy = "CommunityRating,SortName",
+            sortOrder = "Descending",
+            limit = 100
+        ).items
+        data class DirScore(val id: String, val name: String, var imgTag: String?, var score: Int, val reasons: MutableSet<String>)
+        val scores = LinkedHashMap<String, DirScore>()
+        val targetYears = directedItems.mapNotNull { it.productionYear }.takeIf { it.isNotEmpty() }
+        val avgYear = targetYears?.average()
+        for (m in candidates) {
+            val sharedCountry = m.normalizedCountries.any { it in topCountries }
+            val sharedGenre = m.genres.firstOrNull { it in topGenres }
+            val sameEra = avgYear != null && m.productionYear != null && kotlin.math.abs(m.productionYear - avgYear) <= 18
+            for (d in m.directors) {
+                if (d.id.isBlank() || d.id == personId) continue
+                val entry = scores.getOrPut(d.id) { DirScore(d.id, d.name, d.primaryImageTag, 0, LinkedHashSet()) }
+                if (entry.imgTag.isNullOrBlank() && !d.primaryImageTag.isNullOrBlank()) entry.imgTag = d.primaryImageTag
+                entry.score += 1 + (if (sharedCountry) 3 else 0) + (if (sameEra) 1 else 0)
+                if (sharedCountry) m.normalizedCountries.firstOrNull { it in topCountries }?.let { entry.reasons.add(it) }
+                if (sharedGenre != null && entry.reasons.size < 2) entry.reasons.add(sharedGenre)
+            }
+        }
+        scores.values
+            .sortedByDescending { it.score }
+            .take(limit)
+            .map { Triple(it.id, it.name, it.imgTag to it.reasons.take(2).joinToString(" · ")) }
+    }.getOrDefault(emptyList())
+
+    // ---- SyncPlay (Ver en grupo) ----
+    suspend fun listSyncPlayGroups(): List<Pair<String, String>> = runCatching {
+        val arr = apiFor().listSyncPlayGroups()
+        arr.mapNotNull { el ->
+            val obj = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            val id = obj["GroupId"]?.toString()?.trim('"') ?: return@mapNotNull null
+            val name = obj["GroupName"]?.toString()?.trim('"') ?: id
+            id to name
+        }
+    }.getOrDefault(emptyList())
+
+    suspend fun createSyncPlayGroup(name: String): Result<Unit> = runCatching {
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("GroupName", kotlinx.serialization.json.JsonPrimitive(name.ifBlank { "Cinefin" }))
+        }
+        apiFor().createSyncPlayGroup(body)
+        Unit
+    }
+
+    suspend fun joinSyncPlayGroup(groupId: String): Result<Unit> = runCatching {
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("GroupId", kotlinx.serialization.json.JsonPrimitive(groupId))
+        }
+        apiFor().joinSyncPlayGroup(body)
+        Unit
+    }
+
+    suspend fun leaveSyncPlayGroup(): Result<Unit> = runCatching {
+        apiFor().leaveSyncPlayGroup()
+        Unit
+    }
+
+    suspend fun syncPlayPause() { runCatching { apiFor().syncPlayPause() } }
+    suspend fun syncPlayUnpause() { runCatching { apiFor().syncPlayUnpause() } }
+    suspend fun syncPlaySeek(positionTicks: Long) {
+        runCatching {
+            val body = kotlinx.serialization.json.buildJsonObject {
+                put("PositionTicks", kotlinx.serialization.json.JsonPrimitive(positionTicks.coerceAtLeast(0L)))
+            }
+            apiFor().syncPlaySeek(body)
+        }
+    }
+
     suspend fun getCollectionsForItem(itemId: String): Result<List<BaseItemDto>> = runCatching {
         apiFor().getItems(
             userId = session.userId,

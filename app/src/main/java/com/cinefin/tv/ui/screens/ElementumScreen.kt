@@ -123,6 +123,8 @@ fun ElementumScreen(
     jellyfinTmdbIds: Set<String> = emptySet(),
     preferredAudioLang: String = "spa",
     activeTorrentsCount: Int = 0,
+    initialItem: ElementumMediaItem? = null,
+    onConsumeInitialItem: () -> Unit = {},
     onToggleFavorite: (ElementumMediaItem) -> Unit = {},
     onPlayStream: (
         title: String,
@@ -144,6 +146,13 @@ fun ElementumScreen(
     var activeTab by remember { mutableStateOf(ElementumTab.DISCOVER) }
     var selectedItem by remember { mutableStateOf<ElementumMediaItem?>(null) }
     var selectedPerson by remember { mutableStateOf<ElementumPerson?>(null) }
+
+    LaunchedEffect(initialItem) {
+        if (initialItem != null) {
+            selectedItem = initialItem
+            onConsumeInitialItem()
+        }
+    }
 
     // Genre & year filter state
     var showExtraFilters by remember { mutableStateOf(false) }

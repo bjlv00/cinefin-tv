@@ -191,6 +191,28 @@ interface JellyfinApi {
         @Body data: kotlinx.serialization.json.JsonObject
     ): Response<Unit>
 
+    // Jellyfin SyncPlay (Ver en grupo)
+    @GET("SyncPlay/List")
+    suspend fun listSyncPlayGroups(): kotlinx.serialization.json.JsonArray
+
+    @POST("SyncPlay/New")
+    suspend fun createSyncPlayGroup(@Body body: kotlinx.serialization.json.JsonObject): Response<Unit>
+
+    @POST("SyncPlay/Join")
+    suspend fun joinSyncPlayGroup(@Body body: kotlinx.serialization.json.JsonObject): Response<Unit>
+
+    @POST("SyncPlay/Leave")
+    suspend fun leaveSyncPlayGroup(): Response<Unit>
+
+    @POST("SyncPlay/Pause")
+    suspend fun syncPlayPause(): Response<Unit>
+
+    @POST("SyncPlay/Unpause")
+    suspend fun syncPlayUnpause(): Response<Unit>
+
+    @POST("SyncPlay/Seek")
+    suspend fun syncPlaySeek(@Body body: kotlinx.serialization.json.JsonObject): Response<Unit>
+
     @POST("Items/{itemId}/PlaybackInfo")
     suspend fun getPlaybackInfo(
         @Path("itemId") itemId: String,

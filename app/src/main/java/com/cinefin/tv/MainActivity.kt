@@ -222,6 +222,7 @@ private fun CinefinRoot(
 
     // Jellyfin library TMDB IDs (to badge items in Elementum that are already in your library)
     var jellyfinTmdbIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var pendingElementumItem by remember { mutableStateOf<com.cinefin.tv.data.api.ElementumMediaItem?>(null) }
     LaunchedEffect(session.userId, session.serverUrl, session.elementumEnabled) {
         if (session.isAuthenticated && session.elementumEnabled) {
             jellyfinTmdbIds = repository.getLibraryTmdbIds()
@@ -453,6 +454,10 @@ private fun CinefinRoot(
                             },
                             onOpenPerson = { id, name ->
                                 navigator.navigate(AppDestination.PersonDetail(id, name))
+                            },
+                            onOpenElementumItem = { elItem ->
+                                pendingElementumItem = elItem
+                                navigator.selectTab(TopTab.ELEMENTUM)
                             }
                         )
                         TopTab.HISTORY -> HistoryScreen(
@@ -467,6 +472,8 @@ private fun CinefinRoot(
                             jellyfinTmdbIds = jellyfinTmdbIds,
                             preferredAudioLang = session.preferredAudioLang,
                             activeTorrentsCount = activeTorrentsCount,
+                            initialItem = pendingElementumItem,
+                            onConsumeInitialItem = { pendingElementumItem = null },
                             onToggleFavorite = { repository.prefs.toggleElementumFavorite(it) },
                             onPlayStream = { title, uri, type, tmdbId, season, episode, streamName, posterUrl, year, rating ->
                                 navigator.navigate(
@@ -520,7 +527,10 @@ private fun CinefinRoot(
                         personName = current.name,
                         repository = repository,
                         onBack = { navigator.pop() },
-                        onOpenItem = ::openItem
+                        onOpenItem = ::openItem,
+                        onOpenPerson = { id, name ->
+                            navigator.navigate(AppDestination.PersonDetail(id, name))
+                        }
                     )
 
                     AppDestination.YearSummary -> YearSummaryScreen(

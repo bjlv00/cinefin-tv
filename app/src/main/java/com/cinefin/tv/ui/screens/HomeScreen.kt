@@ -98,7 +98,7 @@ fun HomeScreen(
         val count = feed?.heroItems?.size ?: 0
         if (count > 1) {
             while (true) {
-                delay(9000)
+                delay(15000)
                 heroIndex = (heroIndex + 1) % count
             }
         }

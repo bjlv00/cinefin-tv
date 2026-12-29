@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Schedule
@@ -54,6 +55,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -102,6 +105,10 @@ fun DetailScreen(
     var item by remember { mutableStateOf<BaseItemDto?>(null) }
     var selectedSourceId by remember { mutableStateOf<String?>(null) }
     var showTrailer by remember { mutableStateOf(false) }
+    var showSyncPlay by remember { mutableStateOf(false) }
+    val playEsFocus = remember { FocusRequester() }
+    val playSubsFocus = remember { FocusRequester() }
+    var initialFocusDone by remember(itemId) { mutableStateOf(false) }
     var collections by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
     var moreByDirector by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
     var directorForRow by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -224,6 +231,22 @@ fun DetailScreen(
     }
 
     LaunchedEffect(itemId) { load() }
+
+    // Smart initial focus: Movie -> Play in Spanish; non-Spanish Series -> Play with Subtitles
+    LaunchedEffect(item?.id, allEpisodes.size) {
+        val dtoNow = item ?: return@LaunchedEffect
+        if (initialFocusDone) return@LaunchedEffect
+        if (dtoNow.isSeries && allEpisodes.isEmpty()) return@LaunchedEffect
+        val isSpanish = dtoNow.productionLocations.any {
+            val l = it.lowercase()
+            l.contains("spain") || l.contains("españa") || l.contains("mexico") ||
+                l.contains("méxico") || l.contains("argentina")
+        }
+        val target = if (dtoNow.isSeries && !isSpanish) playSubsFocus else playEsFocus
+        kotlinx.coroutines.delay(90)
+        runCatching { target.requestFocus() }
+        initialFocusDone = true
+    }
 
     if (isLoading && item == null) {
         CinefinLoadingView("Abriendo ficha…")
@@ -664,12 +687,14 @@ fun DetailScreen(
                                         else if (s.isEnglish) "Play ($epLabel)" else "Reproducir ($epLabel)",
                                         icon = Icons.Rounded.PlayArrow,
                                         primary = true,
+                                        modifier = Modifier.focusRequester(playEsFocus),
                                         onClick = { onPlay(nextEp, nextEp.resumePositionMs, AudioMode.SPANISH_AUDIO, null) }
                                     )
                                     CinefinButton(
                                         text = s.playWithSubs,
                                         icon = Icons.Rounded.Subtitles,
                                         primary = false,
+                                        modifier = Modifier.focusRequester(playSubsFocus),
                                         onClick = { onPlay(nextEp, nextEp.resumePositionMs, AudioMode.WITH_SPANISH_SUBS, null) }
                                     )
                                 }
@@ -681,12 +706,14 @@ fun DetailScreen(
                                     else s.playSpanish,
                                     icon = Icons.Rounded.PlayArrow,
                                     primary = true,
+                                    modifier = Modifier.focusRequester(playEsFocus),
                                     onClick = { onPlay(dto, startPos, AudioMode.SPANISH_AUDIO, selectedSourceId) }
                                 )
                                 CinefinButton(
                                     text = s.playWithSubs,
                                     icon = Icons.Rounded.Subtitles,
                                     primary = false,
+                                    modifier = Modifier.focusRequester(playSubsFocus),
                                     onClick = { onPlay(dto, startPos, AudioMode.WITH_SPANISH_SUBS, selectedSourceId) }
                                 )
                                 if (resumable) {
@@ -705,6 +732,13 @@ fun DetailScreen(
                                 icon = Icons.Rounded.SmartDisplay,
                                 primary = false,
                                 onClick = { showTrailer = true }
+                            )
+
+                            CinefinButton(
+                                text = if (s.isEnglish) "Watch together" else "Ver en grupo",
+                                icon = Icons.Rounded.Groups,
+                                primary = false,
+                                onClick = { showSyncPlay = true }
                             )
 
                             val inWatchlist = dto.id in session.watchlistIds
@@ -1090,6 +1124,13 @@ fun DetailScreen(
                 director = dto.directors.firstOrNull()?.name,
                 remoteTrailerUrls = dto.remoteTrailers.mapNotNull { it.url },
                 onDismiss = { showTrailer = false }
+            )
+        }
+
+        if (showSyncPlay) {
+            SyncPlayDialog(
+                repository = repository,
+                onDismiss = { showSyncPlay = false }
             )
         }
     }
