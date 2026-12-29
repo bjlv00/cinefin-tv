@@ -184,6 +184,13 @@ interface JellyfinApi {
         @Path("itemId") itemId: String
     ): UserItemDataDto
 
+    @POST("Users/{userId}/Items/{itemId}/UserData")
+    suspend fun updateUserItemData(
+        @Path("userId") userId: String,
+        @Path("itemId") itemId: String,
+        @Body data: kotlinx.serialization.json.JsonObject
+    ): Response<Unit>
+
     @POST("Items/{itemId}/PlaybackInfo")
     suspend fun getPlaybackInfo(
         @Path("itemId") itemId: String,

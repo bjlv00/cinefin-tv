@@ -751,6 +751,68 @@ fun DetailScreen(
                 }
             }
 
+            // #1 Double Feature (Movies)
+            if (dto.isMovie) {
+                val doubleFeature = similar.firstOrNull { it.isMovie && !it.isPlayed }
+                    ?: moreByDirector.firstOrNull { it.isMovie && !it.isPlayed }
+                    ?: similar.firstOrNull { it.isMovie }
+                if (doubleFeature != null) {
+                    item(key = "double_feature") {
+                        val totalMins = (dto.runtimeMinutes ?: 0) + (doubleFeature.runtimeMinutes ?: 0)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 42.dp)
+                                .background(CinefinColors.Surface, RoundedCornerShape(12.dp))
+                                .border(1.dp, CinefinColors.Accent.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                .padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(18.dp)
+                        ) {
+                            val dfPoster = repository.primaryImageUrl(doubleFeature, maxWidth = 220)
+                            if (!dfPoster.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = dfPoster,
+                                    contentDescription = doubleFeature.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .width(68.dp)
+                                        .aspectRatio(2f / 3f)
+                                        .clip(RoundedCornerShape(6.dp))
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = if (s.isEnglish) "SUGGESTED DOUBLE FEATURE" else "DOBLE SESIÓN SUGERIDA",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CinefinColors.Accent
+                                )
+                                Text(
+                                    text = "${dto.name} + ${doubleFeature.name}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = CinefinColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val dfMeta = listOfNotNull(
+                                    doubleFeature.productionYear?.toString(),
+                                    doubleFeature.countryLabel,
+                                    if (totalMins > 0) "${totalMins / 60}h ${totalMins % 60}m · ${if (s.isEnglish) "Both end at" else "Terminan juntas a las"} ${formatEndsAtTime(totalMins)}" else null
+                                ).joinToString(" · ")
+                                if (dfMeta.isNotBlank()) {
+                                    Text(dfMeta, style = MaterialTheme.typography.bodyMedium, color = CinefinColors.AccentFocus)
+                                }
+                            }
+                            CinefinButton(
+                                text = if (s.isEnglish) "Details" else "Ver ficha",
+                                primary = false,
+                                onClick = { onOpenItem(doubleFeature) }
+                            )
+                        }
+                    }
+                }
+            }
+
             // Seasons & Episodes (Series) — single fast batch load, instant 0ms switching, all seasons & episodes
             if (dto.isSeries) {
                 item(key = "seasons") {
@@ -765,10 +827,66 @@ fun DetailScreen(
                                 effectiveSeasons.isNotEmpty() -> "${effectiveSeasons.size} ${if (s.isEnglish) "SEASONS" else "TEMPORADAS"} · ${allEpisodes.size} EP. · $totalWatched ${if (s.isEnglish) "WATCHED" else "VISTOS"}"
                                 else -> "SERIES"
                             },
+                            actionLabel = if (selectedSeasonKey != null && selectedSeasonKey != "ALL" && visibleEpisodes.isNotEmpty()) {
+                                val allSeasonPlayed = visibleEpisodes.all { it.isPlayed }
+                                if (allSeasonPlayed) (if (s.isEnglish) "Mark season unwatched" else "Marcar temp. no vista")
+                                else (if (s.isEnglish) "Mark season watched" else "Marcar temp. vista")
+                            } else null,
+                            onActionClick = if (selectedSeasonKey != null && selectedSeasonKey != "ALL" && visibleEpisodes.isNotEmpty()) ({
+                                val targets = visibleEpisodes
+                                val allSeasonPlayed = targets.all { it.isPlayed }
+                                scope.launch {
+                                    coroutineScope {
+                                        targets.map { ep ->
+                                            async { repository.togglePlayed(ep.id, allSeasonPlayed) }
+                                        }.forEach { it.await() }
+                                    }
+                                    val ids = targets.map { it.id }.toSet()
+                                    allEpisodes = allEpisodes.map { ep ->
+                                        if (ep.id in ids) ep.copy(userData = (ep.userData ?: com.cinefin.tv.data.model.UserItemDataDto()).copy(played = !allSeasonPlayed))
+                                        else ep
+                                    }
+                                }
+                            }) else null,
                             onScrollLeft = if (visibleEpisodes.isNotEmpty()) ({ scope.launch { epRowState.animateScrollBy(-680f) } }) else null,
                             onScrollRight = if (visibleEpisodes.isNotEmpty()) ({ scope.launch { epRowState.animateScrollBy(680f) } }) else null,
                             modifier = Modifier.padding(horizontal = 42.dp)
                         )
+                        // #7 Prominent Next Episode banner on Series
+                        val nextEpBanner = remember(allEpisodes) { allEpisodes.firstOrNull { !it.isPlayed } ?: allEpisodes.firstOrNull() }
+                        if (nextEpBanner != null && !isLoadingSeries) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 42.dp)
+                                    .background(CinefinColors.Surface, RoundedCornerShape(10.dp))
+                                    .border(1.dp, CinefinColors.Accent.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        text = if (s.isEnglish) "NEXT EPISODE" else "PRÓXIMO EPISODIO",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = CinefinColors.Accent
+                                    )
+                                    Text(
+                                        text = "T${nextEpBanner.parentIndexNumber ?: 1}·E${nextEpBanner.indexNumber ?: 1} — ${nextEpBanner.name}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = CinefinColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                CinefinButton(
+                                    text = if (nextEpBanner.resumePositionMs > 30_000L) s.continueWatchingLabel else s.play,
+                                    icon = Icons.Rounded.PlayArrow,
+                                    primary = true,
+                                    onClick = { onPlay(nextEpBanner, nextEpBanner.resumePositionMs, AudioMode.DEFAULT, null) }
+                                )
+                            }
+                        }
                         if (isLoadingSeries && allEpisodes.isEmpty()) {
                             Box(
                                 modifier = Modifier

@@ -580,18 +580,23 @@ class JellyfinRepository(
                 }
             }.map { it.await() }.filter { it.second.isNotEmpty() }
 
-            // Hero recommendations: top-rated (IMDb / CommunityRating) among the latest 20 movies
-            val recentTop20 = latestMovies
+            // Hero recommendations: daily rotating selection seeded by YYYYMMDD keeping high-IMDb quality criteria
+            val daySeed = today.get(java.util.Calendar.YEAR) * 10000 + todayMonth * 100 + todayDay
+            val recentCurated = latestMovies
                 .distinctBy { it.id }
+                .filter { it.hasBackdrop && (it.communityRating ?: 0f) >= 6.8f }
+                .sortedByDescending { it.communityRating ?: 0f }
                 .take(20)
-                .sortedWith(
-                    compareByDescending<BaseItemDto> { it.communityRating ?: 0f }
-                        .thenByDescending { it.productionYear ?: 0 }
-                )
-            val heroPool = recentTop20
-                .filter { it.hasBackdrop && (it.communityRating ?: 0f) > 0f }
-                .ifEmpty { recentTop20.filter { it.hasBackdrop } }
-                .ifEmpty { recentTop20 }
+            val acclaimedPool = discoveryPool
+                .filter { it.hasBackdrop && (it.communityRating ?: 0f) >= 7.5f }
+                .sortedByDescending { it.communityRating ?: 0f }
+                .take(30)
+            val heroCandidates = (recentCurated + acclaimedPool)
+                .distinctBy { it.id }
+                .ifEmpty { latestMovies.filter { it.hasBackdrop } }
+                .ifEmpty { latestMovies }
+            val heroPool = heroCandidates
+                .shuffled(kotlin.random.Random(daySeed))
                 .take(6)
 
             HomeFeedData(
@@ -974,6 +979,14 @@ class JellyfinRepository(
             api.markPlayed(session.userId, itemId)
         }
         data.played
+    }
+
+    suspend fun removeFromResume(itemId: String): Result<Unit> = runCatching {
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("PlaybackPositionTicks", kotlinx.serialization.json.JsonPrimitive(0L))
+        }
+        apiFor().updateUserItemData(session.userId, itemId, body)
+        Unit
     }
 
     // ---- Playback ----

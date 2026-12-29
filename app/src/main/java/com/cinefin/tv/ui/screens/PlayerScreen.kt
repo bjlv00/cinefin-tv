@@ -185,6 +185,7 @@ fun PlayerScreen(
     repository: JellyfinRepository,
     onExit: () -> Unit,
     onOpenSeries: (String) -> Unit = {},
+    onOpenPerson: (String, String) -> Unit = { _, _ -> },
     onPlayNextEpisode: (BaseItemDto) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -277,10 +278,12 @@ fun PlayerScreen(
         sleepTimerMinutesLeft = (mins - 1).coerceAtLeast(0)
     }
 
-    // Trigger next episode countdown near Outro or last 15s (unless sleep-at-end is set)
-    val inOutroForCountdown = remember(positionMs, durationMs, segments) {
-        segments.any { it.type.equals("Outro", true) && positionMs in it.startMs..it.endMs } ||
-            (durationMs > 60_000L && positionMs >= durationMs - 15_000L)
+    // #7 Trigger next episode countdown near Outro or configurable creditsCountdownSeconds (unless sleep-at-end is set)
+    val creditsLeadMs = sessionSettings.creditsCountdownSeconds.coerceAtLeast(0) * 1000L
+    val inOutroForCountdown = remember(positionMs, durationMs, segments, creditsLeadMs) {
+        if (creditsLeadMs <= 0L) false
+        else segments.any { it.type.equals("Outro", true) && positionMs in it.startMs..it.endMs } ||
+            (durationMs > 60_000L && positionMs >= durationMs - creditsLeadMs)
     }
     LaunchedEffect(inOutroForCountdown, nextEpisode, nextEpisodeCancelled, sleepAtEndOfMovie) {
         val next = nextEpisode
@@ -412,6 +415,26 @@ fun PlayerScreen(
                     }
                 }
                 AudioMode.DEFAULT -> {
+                    val savedPref = repository.prefs.getJellyfinTrackPref(itemId, seriesId ?: itemInfo?.seriesId)
+                    if (savedPref != null) {
+                        val savedAudio = aList.firstOrNull { savedPref.audioLabel != null && it.label == savedPref.audioLabel }
+                            ?: aList.firstOrNull { savedPref.audioLang != null && matchesLang(it.language, it.label, savedPref.audioLang) }
+                        if (savedAudio != null) {
+                            builder.setOverrideForType(TrackSelectionOverride(savedAudio.mediaTrackGroup, savedAudio.trackIndex))
+                        }
+                        if (savedPref.subDisabled) {
+                            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                            subtitlesDisabled = true
+                        } else {
+                            val savedSub = sList.firstOrNull { savedPref.subLabel != null && it.label == savedPref.subLabel }
+                                ?: sList.firstOrNull { savedPref.subLang != null && matchesLang(it.language, it.label, savedPref.subLang) }
+                            if (savedSub != null) {
+                                builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                builder.setOverrideForType(TrackSelectionOverride(savedSub.mediaTrackGroup, savedSub.trackIndex))
+                                subtitlesDisabled = false
+                            }
+                        }
+                    } else {
                     val prefAudio = if (sessionSettings.preferredAudioLang == "orig") {
                         aList.firstOrNull { !isSpanishTrack(it.language, it.label) }
                     } else {
@@ -459,6 +482,7 @@ fun PlayerScreen(
                             }
                         }
                         else -> Unit
+                    }
                     }
                 }
             }
@@ -1169,6 +1193,31 @@ fun PlayerScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        // #12 Clickable director & cast chips/avatars on pause
+                        val pausePeople = remember(info?.id) {
+                            (info?.directors.orEmpty().take(1) + info?.cast.orEmpty().take(5))
+                        }
+                        if (pausePeople.isNotEmpty()) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                pausePeople.take(4).forEach { p ->
+                                    CinefinFilterChip(
+                                        label = p.name,
+                                        selected = false,
+                                        onClick = {
+                                            scope.launch {
+                                                plan?.let { pl ->
+                                                    repository.reportPlaybackStopped(pl, itemId, exoPlayer.currentPosition.coerceAtLeast(0L) * 10_000L)
+                                                }
+                                                onOpenPerson(p.id, p.name)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1213,6 +1262,12 @@ fun PlayerScreen(
                                                     exoPlayer.trackSelectionParameters.buildUpon()
                                                         .setOverrideForType(TrackSelectionOverride(track.mediaTrackGroup, track.trackIndex))
                                                         .build()
+                                                repository.prefs.saveJellyfinTrackPref(
+                                                    itemId = itemId,
+                                                    seriesId = seriesId ?: itemInfo?.seriesId,
+                                                    audioLang = track.language,
+                                                    audioLabel = track.label
+                                                )
                                                 panelMode = TrackPanelMode.NONE
                                                 bumpHud()
                                             }
@@ -1285,6 +1340,11 @@ fun PlayerScreen(
                                                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                                                         .build()
                                                 subtitlesDisabled = true
+                                                repository.prefs.saveJellyfinTrackPref(
+                                                    itemId = itemId,
+                                                    seriesId = seriesId ?: itemInfo?.seriesId,
+                                                    subDisabled = true
+                                                )
                                                 panelMode = TrackPanelMode.NONE
                                                 bumpHud()
                                             }
@@ -1382,6 +1442,13 @@ fun PlayerScreen(
                                                         .setOverrideForType(TrackSelectionOverride(track.mediaTrackGroup, track.trackIndex))
                                                         .build()
                                                 subtitlesDisabled = false
+                                                repository.prefs.saveJellyfinTrackPref(
+                                                    itemId = itemId,
+                                                    seriesId = seriesId ?: itemInfo?.seriesId,
+                                                    subLang = track.language,
+                                                    subLabel = track.label,
+                                                    subDisabled = false
+                                                )
                                                 panelMode = TrackPanelMode.NONE
                                                 bumpHud()
                                             }

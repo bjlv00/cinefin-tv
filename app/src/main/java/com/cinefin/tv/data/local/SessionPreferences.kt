@@ -34,6 +34,7 @@ data class SessionState(
     val skipForwardSeconds: Int = 30,
     val aspectMode: String = "fit", // fit, fill, zoom
     val hudTimeoutSeconds: Int = 5,
+    val creditsCountdownSeconds: Int = 30,
     // Audio
     val preferredAudioLang: String = "spa",
     val audioChannels: String = "auto", // auto, stereo, surround
@@ -78,6 +79,14 @@ data class ElementumContinueItem(
 data class ElementumTrackPref(
     val audioLang: String? = null,
     val subLang: String? = null,
+    val subDisabled: Boolean = false
+)
+
+data class JellyfinTrackPref(
+    val audioLang: String? = null,
+    val audioLabel: String? = null,
+    val subLang: String? = null,
+    val subLabel: String? = null,
     val subDisabled: Boolean = false
 )
 
@@ -149,6 +158,7 @@ class SessionPreferences(context: Context) {
             skipForwardSeconds = prefs.getInt(KEY_SKIP_FWD_SEC, 30),
             aspectMode = prefs.getString(KEY_ASPECT_MODE, "fit") ?: "fit",
             hudTimeoutSeconds = prefs.getInt(KEY_HUD_TIMEOUT_SEC, 5),
+            creditsCountdownSeconds = prefs.getInt(KEY_CREDITS_COUNTDOWN_SEC, 30),
             preferredAudioLang = prefs.getString(KEY_PREF_AUDIO_LANG, "spa") ?: "spa",
             audioChannels = prefs.getString(KEY_AUDIO_CHANNELS, "auto") ?: "auto",
             audioPassthrough = prefs.getBoolean(KEY_AUDIO_PASSTHROUGH, false),
@@ -228,6 +238,7 @@ class SessionPreferences(context: Context) {
         skipForwardSeconds: Int = current.skipForwardSeconds,
         aspectMode: String = current.aspectMode,
         hudTimeoutSeconds: Int = current.hudTimeoutSeconds,
+        creditsCountdownSeconds: Int = current.creditsCountdownSeconds,
         preferredAudioLang: String = current.preferredAudioLang,
         audioChannels: String = current.audioChannels,
         audioPassthrough: Boolean = current.audioPassthrough,
@@ -249,6 +260,7 @@ class SessionPreferences(context: Context) {
             .putInt(KEY_SKIP_FWD_SEC, skipForwardSeconds)
             .putString(KEY_ASPECT_MODE, aspectMode)
             .putInt(KEY_HUD_TIMEOUT_SEC, hudTimeoutSeconds)
+            .putInt(KEY_CREDITS_COUNTDOWN_SEC, creditsCountdownSeconds)
             .putString(KEY_PREF_AUDIO_LANG, preferredAudioLang)
             .putString(KEY_AUDIO_CHANNELS, audioChannels)
             .putBoolean(KEY_AUDIO_PASSTHROUGH, audioPassthrough)
@@ -482,6 +494,49 @@ class SessionPreferences(context: Context) {
         prefs.edit().putString(KEY_ELEMENTUM_SUB_OFFSETS, root.toString()).apply()
     }
 
+    // ---- Per-Item / Per-Series Jellyfin Track Memory (Resume exact audio/subtitles) ----
+    fun getJellyfinTrackPref(itemId: String, seriesId: String? = null): JellyfinTrackPref? {
+        val raw = prefs.getString(KEY_JELLYFIN_TRACK_PREFS, "{}") ?: "{}"
+        return runCatching {
+            val root = JSONObject(raw)
+            val obj = root.optJSONObject(itemId)
+                ?: seriesId?.let { root.optJSONObject("series-$it") }
+                ?: return@runCatching null
+            JellyfinTrackPref(
+                audioLang = obj.optString("audioLang").takeIf { it.isNotBlank() },
+                audioLabel = obj.optString("audioLabel").takeIf { it.isNotBlank() },
+                subLang = obj.optString("subLang").takeIf { it.isNotBlank() },
+                subLabel = obj.optString("subLabel").takeIf { it.isNotBlank() },
+                subDisabled = obj.optBoolean("subDisabled", false)
+            )
+        }.getOrNull()
+    }
+
+    fun saveJellyfinTrackPref(
+        itemId: String,
+        seriesId: String? = null,
+        audioLang: String? = null,
+        audioLabel: String? = null,
+        subLang: String? = null,
+        subLabel: String? = null,
+        subDisabled: Boolean? = null
+    ) {
+        val raw = prefs.getString(KEY_JELLYFIN_TRACK_PREFS, "{}") ?: "{}"
+        val root = runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+        fun applyTo(key: String) {
+            val obj = root.optJSONObject(key) ?: JSONObject()
+            if (audioLang != null) obj.put("audioLang", audioLang)
+            if (audioLabel != null) obj.put("audioLabel", audioLabel)
+            if (subLang != null) obj.put("subLang", subLang)
+            if (subLabel != null) obj.put("subLabel", subLabel)
+            if (subDisabled != null) obj.put("subDisabled", subDisabled)
+            root.put(key, obj)
+        }
+        applyTo(itemId)
+        if (!seriesId.isNullOrBlank()) applyTo("series-$seriesId")
+        prefs.edit().putString(KEY_JELLYFIN_TRACK_PREFS, root.toString()).apply()
+    }
+
     fun clearSession(keepServerUrl: Boolean = true, removeFromSaved: Boolean = false) {
         val currentUser = current.userId
         val currentServer = current.serverUrl
@@ -517,6 +572,8 @@ class SessionPreferences(context: Context) {
         private const val KEY_SKIP_FWD_SEC = "skip_fwd_sec"
         private const val KEY_ASPECT_MODE = "aspect_mode"
         private const val KEY_HUD_TIMEOUT_SEC = "hud_timeout_sec"
+        private const val KEY_CREDITS_COUNTDOWN_SEC = "credits_countdown_sec"
+        private const val KEY_JELLYFIN_TRACK_PREFS = "jellyfin_track_prefs"
         private const val KEY_PREF_AUDIO_LANG = "pref_audio_lang"
         private const val KEY_AUDIO_CHANNELS = "audio_channels"
         private const val KEY_AUDIO_PASSTHROUGH = "audio_passthrough"

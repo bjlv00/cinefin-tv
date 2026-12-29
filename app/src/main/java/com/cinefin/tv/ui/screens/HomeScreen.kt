@@ -53,6 +53,7 @@ import com.cinefin.tv.data.api.JellyfinRepository
 import com.cinefin.tv.data.model.BaseItemDto
 import com.cinefin.tv.ui.components.CinefinButton
 import com.cinefin.tv.ui.components.CinefinErrorView
+import com.cinefin.tv.ui.components.CinefinFilterChip
 import com.cinefin.tv.ui.components.CinefinLandscapeCard
 import com.cinefin.tv.ui.components.CinefinLoadingView
 import com.cinefin.tv.ui.components.CinefinPosterCard
@@ -307,12 +308,24 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         items(data.resumeItems, key = { it.id }) { item ->
-                            CinefinLandscapeCard(
-                                item = item,
-                                imageUrl = repository.thumbOrBackdropUrl(item, maxWidth = 640),
-                                badgeText = item.formattedRemaining,
-                                onClick = { onPlayItem(item) }
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                CinefinLandscapeCard(
+                                    item = item,
+                                    imageUrl = repository.thumbOrBackdropUrl(item, maxWidth = 640),
+                                    badgeText = item.formattedRemaining,
+                                    onClick = { onPlayItem(item) }
+                                )
+                                CinefinFilterChip(
+                                    label = if (s.isEnglish) "× Remove" else "× Quitar",
+                                    selected = false,
+                                    onClick = {
+                                        scope.launch {
+                                            repository.removeFromResume(item.id)
+                                            feed = data.copy(resumeItems = data.resumeItems.filterNot { it.id == item.id })
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
                 }

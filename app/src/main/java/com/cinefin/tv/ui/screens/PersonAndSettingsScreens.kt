@@ -14,8 +14,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items as lazyRowItems
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -94,6 +97,7 @@ fun PersonDetailScreen(
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
     var roleFilter by remember { mutableStateOf("ALL") } // ALL, DIRECTOR, WRITER, ACTOR
+    var timelineMode by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -158,6 +162,12 @@ fun PersonDetailScreen(
                     color = CinefinColors.TextPrimary
                 )
             }
+            CinefinButton(
+                text = if (timelineMode) "Cuadrícula" else "Cronología",
+                icon = if (timelineMode) Icons.Rounded.GridView else Icons.Rounded.Timeline,
+                primary = timelineMode,
+                onClick = { timelineMode = !timelineMode }
+            )
         }
 
         // Role grouping chips (Plex-style person hub)
@@ -215,6 +225,46 @@ fun PersonDetailScreen(
                     style = MaterialTheme.typography.bodyLarge,
                     color = CinefinColors.TextMuted
                 )
+            }
+            timelineMode -> {
+                val byYear = remember(displayed) {
+                    displayed.groupBy { it.productionYear ?: 0 }.entries.sortedByDescending { it.key }
+                }
+                LazyColumn(
+                    contentPadding = PaddingValues(horizontal = 42.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    lazyRowItems(byYear, key = { it.key }) { (year, group) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = if (year > 0) "$year" else "S/F",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = CinefinColors.AccentFocus
+                                )
+                                Text(
+                                    text = "${group.size} ${if (group.size == 1) "título" else "títulos"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CinefinColors.TextMuted
+                                )
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                lazyRowItems(group, key = { it.id }) { film ->
+                                    CinefinPosterCard(
+                                        item = film,
+                                        imageUrl = repository.primaryImageUrl(film, maxWidth = 380),
+                                        width = 148.dp,
+                                        onClick = { onOpenItem(film) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
             else -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 148.dp),
@@ -564,6 +614,16 @@ fun SettingsScreen(
                         label = "$s s",
                         selected = session.hudTimeoutSeconds == s,
                         onClick = { repository.prefs.updatePlayerSettings(hudTimeoutSeconds = s) }
+                    )
+                }
+            }
+
+            SettingRow("Cuenta atrás de créditos (siguiente episodio)") {
+                listOf(0, 15, 30, 45, 60, 90).forEach { sec ->
+                    CinefinFilterChip(
+                        label = if (sec == 0) "Off" else "$sec s",
+                        selected = session.creditsCountdownSeconds == sec,
+                        onClick = { repository.prefs.updatePlayerSettings(creditsCountdownSeconds = sec) }
                     )
                 }
             }

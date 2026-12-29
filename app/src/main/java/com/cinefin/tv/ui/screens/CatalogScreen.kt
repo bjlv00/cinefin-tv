@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -24,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,6 +87,39 @@ private val COMMON_COUNTRIES = listOf(
     "México", "Argentina", "Hong Kong", "China", "Taiwán"
 )
 
+private val COMMON_LANGS = listOf(
+    "Español" to listOf("spa", "es"),
+    "Inglés" to listOf("eng", "en"),
+    "Francés" to listOf("fra", "fre", "fr"),
+    "Italiano" to listOf("ita", "it"),
+    "Japonés" to listOf("jpn", "ja"),
+    "Alemán" to listOf("deu", "ger", "de"),
+    "Coreano" to listOf("kor", "ko"),
+    "Ruso" to listOf("rus", "ru"),
+    "Portugués" to listOf("por", "pt"),
+    "Sueco" to listOf("swe", "sv")
+)
+
+private val LANG_COUNTRY_HINTS = mapOf(
+    "Español" to setOf("España", "México", "Argentina"),
+    "Inglés" to setOf("EE. UU.", "Reino Unido", "Canadá", "Australia", "Irlanda"),
+    "Francés" to setOf("Francia", "Bélgica"),
+    "Italiano" to setOf("Italia"),
+    "Japonés" to setOf("Japón"),
+    "Alemán" to setOf("Alemania", "RFA", "RDA", "Austria"),
+    "Coreano" to setOf("Corea del Sur"),
+    "Ruso" to setOf("URSS", "Rusia"),
+    "Portugués" to setOf("Portugal", "Brasil"),
+    "Sueco" to setOf("Suecia")
+)
+
+private val AWARD_REGEX = Regex("palma de oro|palme d'or|le[oó]n de oro|golden lion|oso de oro|golden bear|concha de oro|golden shell|premio oscar|premios oscar|óscar|academy award|premio goya|premios goya|globo de oro|golden globe|bafta|premio c[eé]sar|festival de cannes|cannes|venecia|venice film festival|san sebasti[aá]n|donostia|berlinale|sundance")
+
+private fun hasAwardTv(dto: BaseItemDto): Boolean {
+    val hay = "${dto.tags.joinToString(" ")} ${dto.taglines.joinToString(" ")} ${dto.overview.orEmpty()}".lowercase()
+    return hay.isNotBlank() && AWARD_REGEX.containsMatchIn(hay)
+}
+
 @Composable
 fun CatalogScreen(
     repository: JellyfinRepository,
@@ -103,6 +139,9 @@ fun CatalogScreen(
     var selectedGenre by remember { mutableStateOf<String?>(null) }
     var selectedDecade by remember { mutableStateOf<Pair<String, IntRange>?>(null) }
     var selectedCountry by remember { mutableStateOf<String?>(null) }
+    var selectedOrigLang by remember { mutableStateOf<String?>(null) }
+    var awardsOnly by remember { mutableStateOf(false) }
+    var timelineMode by remember { mutableStateOf(false) }
     var selectedDuration by remember { mutableStateOf<DurationFilter?>(null) }
     var selectedSort by remember { mutableStateOf(CatalogSort.RECENT) }
     var onlyFavorites by remember { mutableStateOf(false) }
@@ -114,7 +153,7 @@ fun CatalogScreen(
     var canLoadMore by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    val hasLocalFilter = selectedCountry != null || selectedDuration != null
+    val hasLocalFilter = selectedCountry != null || selectedDuration != null || selectedOrigLang != null || awardsOnly
     val pageSize = if (hasLocalFilter) 400 else 60
 
     fun activeItemTypes(lib: BaseItemDto?): String? = when (lib?.collectionType?.lowercase()) {
@@ -187,17 +226,28 @@ fun CatalogScreen(
         genres = filters?.genres?.sorted() ?: emptyList()
     }
 
-    LaunchedEffect(selectedLibrary, selectedGenre, selectedDecade, selectedCountry, selectedDuration, selectedSort, onlyFavorites) {
+    LaunchedEffect(selectedLibrary, selectedGenre, selectedDecade, selectedCountry, selectedOrigLang, awardsOnly, selectedDuration, selectedSort, onlyFavorites) {
         loadFirstPage()
     }
 
-    val displayedItems = remember(items, selectedCountry, selectedDuration) {
+    val displayedItems = remember(items, selectedCountry, selectedOrigLang, awardsOnly, selectedDuration) {
         items.filter { dto ->
             val countryOk = selectedCountry == null || dto.normalizedCountries.any {
                 it.equals(selectedCountry, ignoreCase = true)
             }
             val durationOk = selectedDuration == null || selectedDuration!!.matches(dto.runtimeMinutes)
-            countryOk && durationOk
+            val langOk = selectedOrigLang == null || run {
+                val codes = COMMON_LANGS.firstOrNull { it.first == selectedOrigLang }?.second.orEmpty()
+                val audioStreams = dto.mediaSources.firstOrNull()?.mediaStreams.orEmpty().filter { it.type.equals("Audio", true) }
+                if (audioStreams.isNotEmpty()) {
+                    audioStreams.any { st -> codes.any { c -> st.language?.lowercase()?.startsWith(c) == true } }
+                } else {
+                    val hints = LANG_COUNTRY_HINTS[selectedOrigLang].orEmpty()
+                    dto.normalizedCountries.any { it in hints }
+                }
+            }
+            val awardOk = !awardsOnly || hasAwardTv(dto)
+            countryOk && durationOk && langOk && awardOk
         }
     }
 
@@ -209,6 +259,8 @@ fun CatalogScreen(
         selectedGenre,
         selectedDecade,
         selectedCountry,
+        selectedOrigLang,
+        if (awardsOnly) "award" else null,
         selectedDuration,
         if (onlyFavorites) "fav" else null
     ).size
@@ -240,6 +292,12 @@ fun CatalogScreen(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CinefinButton(
+                    text = if (timelineMode) (if (s.isEnglish) "Grid" else "Cuadrícula") else (if (s.isEnglish) "Timeline" else "Cronología"),
+                    icon = if (timelineMode) Icons.Rounded.GridView else Icons.Rounded.Timeline,
+                    primary = timelineMode,
+                    onClick = { timelineMode = !timelineMode }
+                )
+                CinefinButton(
                     text = s.random,
                     icon = Icons.Rounded.Casino,
                     primary = false,
@@ -254,6 +312,8 @@ fun CatalogScreen(
                             selectedGenre = null
                             selectedDecade = null
                             selectedCountry = null
+                            selectedOrigLang = null
+                            awardsOnly = false
                             selectedDuration = null
                             onlyFavorites = false
                         }
@@ -307,6 +367,13 @@ fun CatalogScreen(
                     onClick = { onlyFavorites = !onlyFavorites }
                 )
             }
+            item {
+                CinefinFilterChip(
+                    label = if (s.isEnglish) "Award / festival" else "Con premio / festival",
+                    selected = awardsOnly,
+                    onClick = { awardsOnly = !awardsOnly }
+                )
+            }
             items(CatalogSort.entries) { option ->
                 CinefinFilterChip(
                     label = option.label,
@@ -351,6 +418,14 @@ fun CatalogScreen(
                     selected = selectedCountry,
                     onSelect = { country ->
                         selectedCountry = if (selectedCountry == country) null else country
+                    }
+                )
+                FilterRowSection(
+                    label = if (s.isEnglish) "ORIGINAL LANGUAGE" else "IDIOMA ORIGINAL",
+                    items = COMMON_LANGS.map { it.first },
+                    selected = selectedOrigLang,
+                    onSelect = { lang ->
+                        selectedOrigLang = if (selectedOrigLang == lang) null else lang
                     }
                 )
                 if (genres.isNotEmpty()) {
@@ -399,6 +474,48 @@ fun CatalogScreen(
                     style = MaterialTheme.typography.bodyLarge,
                     color = CinefinColors.TextMuted
                 )
+            }
+            timelineMode -> {
+                val byYear = remember(displayedItems) {
+                    displayedItems.groupBy { it.productionYear ?: 0 }
+                        .entries
+                        .sortedByDescending { it.key }
+                }
+                LazyColumn(
+                    contentPadding = PaddingValues(horizontal = 42.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(byYear, key = { it.key }) { (year, group) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = if (year > 0) "$year" else "S/F",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = CinefinColors.AccentFocus
+                                )
+                                Text(
+                                    text = "${group.size} ${if (group.size == 1) "título" else "títulos"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CinefinColors.TextMuted
+                                )
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                items(group, key = { it.id }) { item ->
+                                    CinefinPosterCard(
+                                        item = item,
+                                        imageUrl = repository.primaryImageUrl(item, maxWidth = 380),
+                                        width = 148.dp,
+                                        onClick = { onOpenItem(item) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
             else -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 148.dp),

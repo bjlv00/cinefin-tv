@@ -379,6 +379,9 @@ private fun CinefinRoot(
             onOpenSeries = { sid ->
                 navigator.replaceTop(AppDestination.Detail(sid))
             },
+            onOpenPerson = { pid, pname ->
+                navigator.replaceTop(AppDestination.PersonDetail(pid, pname))
+            },
             onPlayNextEpisode = { nextEp ->
                 navigator.replaceTop(
                     AppDestination.Player(
