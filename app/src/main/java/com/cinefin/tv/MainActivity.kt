@@ -376,6 +376,9 @@ private fun CinefinRoot(
             preferredMediaSourceId = current.mediaSourceId,
             repository = repository,
             onExit = { navigator.pop() },
+            onOpenSeries = { sid ->
+                navigator.replaceTop(AppDestination.Detail(sid))
+            },
             onPlayNextEpisode = { nextEp ->
                 navigator.replaceTop(
                     AppDestination.Player(

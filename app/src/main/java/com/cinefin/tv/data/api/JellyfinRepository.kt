@@ -842,15 +842,20 @@ class JellyfinRepository(
         apiFor().getEpisodes(seriesId, session.userId, seasonId).items
     }
 
-    suspend fun getItemsByPerson(personId: String): Result<List<BaseItemDto>> = runCatching {
+    suspend fun getItemsByPerson(personId: String, limit: Int = 200): Result<List<BaseItemDto>> = runCatching {
         apiFor().getItems(
             userId = session.userId,
             includeItemTypes = "Movie,Series",
             personIds = personId,
             sortBy = "ProductionYear,SortName",
             sortOrder = "Descending",
-            limit = 120
+            limit = limit
         ).items
+    }
+
+    private fun normalizeSearchText(raw: String): String {
+        val decomposed = java.text.Normalizer.normalize(raw.lowercase().trim(), java.text.Normalizer.Form.NFD)
+        return Regex("\\p{Mn}+").replace(decomposed, "")
     }
 
     suspend fun searchAll(query: String): Result<SearchResults> = runCatching {
@@ -858,6 +863,7 @@ class JellyfinRepository(
         if (term.length < 2) return@runCatching SearchResults()
         val api = apiFor()
         val uid = session.userId
+        val normTerm = normalizeSearchText(term)
         coroutineScope {
             val moviesDef = async {
                 runCatching {
@@ -867,7 +873,7 @@ class JellyfinRepository(
                         searchTerm = term,
                         sortBy = "CommunityRating,SortName",
                         sortOrder = "Descending",
-                        limit = 24
+                        limit = 60
                     ).items
                 }.getOrDefault(emptyList())
             }
@@ -879,7 +885,7 @@ class JellyfinRepository(
                         searchTerm = term,
                         sortBy = "SortName",
                         sortOrder = "Ascending",
-                        limit = 16
+                        limit = 30
                     ).items
                 }.getOrDefault(emptyList())
             }
@@ -891,7 +897,7 @@ class JellyfinRepository(
                         searchTerm = term,
                         sortBy = "SortName",
                         sortOrder = "Ascending",
-                        limit = 16
+                        limit = 24
                     ).items
                 }.getOrDefault(emptyList())
             }
@@ -900,15 +906,52 @@ class JellyfinRepository(
                     api.getPersons(
                         userId = uid,
                         searchTerm = term,
-                        limit = 20
+                        limit = 30
                     ).items
                 }.getOrDefault(emptyList())
             }
+
+            val people = peopleDef.await()
+            val matchedPeople = people.filter { normalizeSearchText(it.name).contains(normTerm) }
+                .ifEmpty { people }
+                .take(6)
+
+            // Fetch full filmographies for matched people so searching a director (e.g. "Buñuel") returns all their titles
+            val personItems = if (matchedPeople.isNotEmpty()) {
+                matchedPeople.map { person ->
+                    async {
+                        runCatching {
+                            api.getItems(
+                                userId = uid,
+                                includeItemTypes = "Movie,Series",
+                                personIds = person.id,
+                                sortBy = "ProductionYear,SortName",
+                                sortOrder = "Descending",
+                                limit = 200
+                            ).items
+                        }.getOrDefault(emptyList())
+                    }
+                }.flatMap { it.await() }
+            } else emptyList()
+
+            val personMovies = personItems.filter { it.isMovie }
+            val personSeries = personItems.filter { it.isSeries }
+
+            val mergedMovies = (moviesDef.await() + personMovies)
+                .distinctBy { it.id }
+                .sortedWith(
+                    compareByDescending<BaseItemDto> { normalizeSearchText(it.name).contains(normTerm) }
+                        .thenByDescending { it.productionYear ?: 0 }
+                        .thenByDescending { it.communityRating ?: 0f }
+                )
+            val mergedSeries = (seriesDef.await() + personSeries)
+                .distinctBy { it.id }
+
             SearchResults(
-                movies = moviesDef.await(),
-                series = seriesDef.await(),
+                movies = mergedMovies,
+                series = mergedSeries,
                 collections = collectionsDef.await(),
-                people = peopleDef.await()
+                people = people
             )
         }
     }

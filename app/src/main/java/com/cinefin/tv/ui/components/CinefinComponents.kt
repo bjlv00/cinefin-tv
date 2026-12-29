@@ -35,7 +35,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
@@ -291,6 +301,8 @@ fun CinefinSectionHeader(
     eyebrow: String? = null,
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null,
+    onScrollLeft: (() -> Unit)? = null,
+    onScrollRight: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -298,7 +310,7 @@ fun CinefinSectionHeader(
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column {
+        Column(modifier = Modifier.weight(1f, fill = false)) {
             if (!eyebrow.isNullOrBlank()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -325,8 +337,227 @@ fun CinefinSectionHeader(
             )
         }
 
-        if (actionLabel != null && onActionClick != null) {
-            CinefinTextAction(label = actionLabel, onClick = onActionClick)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (onScrollLeft != null && onScrollRight != null) {
+                CinefinScrollArrowButton(isLeft = true, onClick = onScrollLeft)
+                CinefinScrollArrowButton(isLeft = false, onClick = onScrollRight)
+            }
+            if (actionLabel != null && onActionClick != null) {
+                CinefinTextAction(label = actionLabel, onClick = onActionClick)
+            }
+        }
+    }
+}
+
+@Composable
+fun CinefinScrollArrowButton(
+    isLeft: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+    val bg by animateColorAsState(
+        if (focused) CinefinColors.Accent else CinefinColors.SurfaceElevated,
+        label = "arrowBg"
+    )
+    val fg by animateColorAsState(
+        if (focused) CinefinColors.TextOnAccent else CinefinColors.Accent,
+        label = "arrowFg"
+    )
+    val borderColor by animateColorAsState(
+        if (focused) CinefinColors.AccentFocus else CinefinColors.Border,
+        label = "arrowBorder"
+    )
+    Box(
+        modifier = modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .border(1.dp, borderColor, CircleShape)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = if (isLeft) Icons.Rounded.ChevronLeft else Icons.Rounded.ChevronRight,
+            contentDescription = if (isLeft) "Anterior" else "Siguiente",
+            tint = fg,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
+@Composable
+fun CinefinDpadSeekBar(
+    positionMs: Long,
+    durationMs: Long,
+    onSeek: (Long) -> Unit,
+    onInteraction: () -> Unit = {},
+    formatTime: (Long) -> String,
+    stepSeconds: Int = 15,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+    var scrubbing by remember { mutableStateOf(false) }
+    var scrubPosMs by remember { mutableLongStateOf(positionMs) }
+    val focusManager = LocalFocusManager.current
+
+    LaunchedEffect(positionMs, scrubbing) {
+        if (!scrubbing) {
+            scrubPosMs = positionMs
+        }
+    }
+
+    val displayPos = if (scrubbing) scrubPosMs else positionMs
+    val fraction = if (durationMs > 0L) (displayPos.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val trackHeight by animateDpAsState(if (focused || scrubbing) 10.dp else 5.dp, label = "seekTrackH")
+    val thumbSize by animateDpAsState(if (focused || scrubbing) 20.dp else 0.dp, label = "seekThumb")
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .onFocusChanged {
+                focused = it.isFocused
+                if (!it.isFocused && scrubbing) {
+                    onSeek(scrubPosMs)
+                    scrubbing = false
+                }
+            }
+            .focusable()
+            .onKeyEvent { ev ->
+                val native = ev.nativeKeyEvent
+                if (durationMs <= 0L) return@onKeyEvent false
+                when (native.keyCode) {
+                    android.view.KeyEvent.KEYCODE_DPAD_LEFT,
+                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        val isRight = native.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+                        if (native.action == android.view.KeyEvent.ACTION_DOWN) {
+                            onInteraction()
+                            val rep = native.repeatCount
+                            val jumpSec = when {
+                                rep >= 20 -> 120
+                                rep >= 10 -> 60
+                                rep >= 4 -> 30
+                                else -> stepSeconds.coerceAtLeast(10)
+                            }
+                            val delta = (if (isRight) 1L else -1L) * jumpSec * 1000L
+                            val base = if (scrubbing) scrubPosMs else positionMs
+                            scrubbing = true
+                            scrubPosMs = (base + delta).coerceIn(0L, durationMs)
+                            // If single tap, wait briefly for UP; UP commits immediately.
+                            true
+                        } else if (native.action == android.view.KeyEvent.ACTION_UP) {
+                            if (scrubbing) {
+                                onSeek(scrubPosMs)
+                                scrubbing = false
+                                onInteraction()
+                            }
+                            true
+                        } else false
+                    }
+                    android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                    android.view.KeyEvent.KEYCODE_ENTER -> {
+                        if (native.action == android.view.KeyEvent.ACTION_DOWN && scrubbing) {
+                            onSeek(scrubPosMs)
+                            scrubbing = false
+                            onInteraction()
+                            true
+                        } else false
+                    }
+                    android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (native.action == android.view.KeyEvent.ACTION_DOWN) {
+                            onInteraction()
+                            focusManager.moveFocus(FocusDirection.Down)
+                            true
+                        } else false
+                    }
+                    android.view.KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (native.action == android.view.KeyEvent.ACTION_DOWN) {
+                            onInteraction()
+                            focusManager.moveFocus(FocusDirection.Up)
+                            true
+                        } else false
+                    }
+                    else -> false
+                }
+            }
+            .padding(vertical = 8.dp)
+    ) {
+        if (focused || scrubbing) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = if (scrubbing) "⇄ ${formatTime(displayPos)} / ${formatTime(durationMs)}" else "◀ ▶  ${formatTime(displayPos)} / ${formatTime(durationMs)}",
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                    color = CinefinColors.TextOnAccent,
+                    modifier = Modifier
+                        .background(CinefinColors.AccentFocus, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 3.dp)
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(22.dp)
+                .pointerInput(durationMs) {
+                    detectTapGestures { offset ->
+                        if (durationMs > 0L && size.width > 0) {
+                            val targetFrac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            onSeek((targetFrac * durationMs).toLong())
+                            onInteraction()
+                        }
+                    }
+                },
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(trackHeight)
+                    .background(
+                        if (focused) Color.White.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.22f),
+                        RoundedCornerShape(6.dp)
+                    )
+                    .border(
+                        width = if (focused) 1.dp else 0.dp,
+                        color = if (focused) CinefinColors.AccentFocus.copy(alpha = 0.7f) else Color.Transparent,
+                        shape = RoundedCornerShape(6.dp)
+                    )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(fraction)
+                        .background(
+                            if (focused || scrubbing) CinefinColors.AccentFocus else CinefinColors.Accent,
+                            RoundedCornerShape(6.dp)
+                        )
+                )
+            }
+            if (thumbSize > 0.dp) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(fraction)
+                        .wrapContentWidth(Alignment.End)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(thumbSize)
+                            .clip(CircleShape)
+                            .background(CinefinColors.AccentFocus)
+                            .border(2.dp, CinefinColors.TextOnAccent, CircleShape)
+                    )
+                }
+            }
         }
     }
 }

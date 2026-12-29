@@ -103,8 +103,10 @@ import com.cinefin.tv.data.model.RemoteSubtitleInfo
 import com.cinefin.tv.data.model.formatDurationMs
 import com.cinefin.tv.data.model.formatEndsAtTime
 import com.cinefin.tv.ui.components.CinefinButton
+import com.cinefin.tv.ui.components.CinefinDpadSeekBar
 import com.cinefin.tv.ui.components.CinefinFilmReelLoader
 import com.cinefin.tv.ui.components.CinefinFilterChip
+import androidx.compose.material.icons.rounded.Tv
 import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.navigation.AudioMode
 import com.cinefin.tv.ui.theme.CinefinColors
@@ -182,6 +184,7 @@ fun PlayerScreen(
     preferredMediaSourceId: String? = null,
     repository: JellyfinRepository,
     onExit: () -> Unit,
+    onOpenSeries: (String) -> Unit = {},
     onPlayNextEpisode: (BaseItemDto) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -998,6 +1001,22 @@ fun PlayerScreen(
                             )
                         }
                     }
+                    val effectiveSeriesId = seriesId ?: itemInfo?.seriesId
+                    if (!effectiveSeriesId.isNullOrBlank()) {
+                        CinefinButton(
+                            text = if (s.isEnglish) "Full series" else "Ver serie",
+                            icon = Icons.Rounded.Tv,
+                            primary = false,
+                            onClick = {
+                                scope.launch {
+                                    plan?.let { p ->
+                                        repository.reportPlaybackStopped(p, itemId, exoPlayer.currentPosition.coerceAtLeast(0L) * 10_000L)
+                                    }
+                                    onOpenSeries(effectiveSeriesId)
+                                }
+                            }
+                        )
+                    }
                     val methodLabel = if (plan?.playMethod == "Transcode") "HLS TRANSCODE" else "DIRECT PLAY"
                     CinefinButton(
                         text = if (showDiagnostics) s.hideInfo else s.info,
@@ -1464,22 +1483,20 @@ fun PlayerScreen(
                         }
                     }
 
-                    // Slim emerald progress bar
-                    val fraction = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(5.dp)
-                                .background(Color.White.copy(alpha = 0.22f), RoundedCornerShape(3.dp))
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .fillMaxWidth(fraction)
-                                    .background(CinefinColors.Accent, RoundedCornerShape(3.dp))
-                            )
-                        }
+                    // D-pad interactive seek bar + time metadata
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        CinefinDpadSeekBar(
+                            positionMs = positionMs,
+                            durationMs = durationMs,
+                            onSeek = { targetMs ->
+                                exoPlayer.seekTo(targetMs)
+                                positionMs = targetMs
+                                bumpHud()
+                            },
+                            onInteraction = { bumpHud() },
+                            formatTime = ::formatDurationMs,
+                            stepSeconds = sessionSettings.skipBackSeconds.coerceIn(10, 30)
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween

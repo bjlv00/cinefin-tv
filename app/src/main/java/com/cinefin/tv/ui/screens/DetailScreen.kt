@@ -19,9 +19,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
@@ -77,6 +80,8 @@ import com.cinefin.tv.ui.components.CinefinSectionHeader
 import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.navigation.AudioMode
 import com.cinefin.tv.ui.theme.CinefinColors
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -103,10 +108,48 @@ fun DetailScreen(
     var filmAffinityRating by remember { mutableStateOf<String?>(null) }
     var similar by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
     var seasons by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
-    var selectedSeason by remember { mutableStateOf<BaseItemDto?>(null) }
-    var episodes by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
+    var allEpisodes by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
+    var selectedSeasonKey by remember { mutableStateOf<String?>(null) } // season.id or "S<num>" or "ALL"
     var isLoading by remember { mutableStateOf(true) }
+    var isLoadingSeries by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    fun seasonKeyForEpisode(ep: BaseItemDto, sList: List<BaseItemDto>): String {
+        val byId = ep.seasonId?.takeIf { sid -> sList.any { it.id == sid } }
+        if (byId != null) return byId
+        val num = ep.parentIndexNumber ?: 1
+        val byNum = sList.firstOrNull { (it.indexNumber ?: 1) == num }?.id
+        return byNum ?: "S$num"
+    }
+
+    val effectiveSeasons = remember(seasons, allEpisodes) {
+        if (seasons.isNotEmpty()) {
+            seasons.map { it.id to it.name }
+        } else {
+            allEpisodes
+                .mapNotNull { it.parentIndexNumber }
+                .distinct()
+                .sorted()
+                .map { n -> "S$n" to if (n == 0) "Especiales" else "Temporada $n" }
+        }
+    }
+
+    val episodesBySeason = remember(effectiveSeasons, allEpisodes, seasons) {
+        val map = LinkedHashMap<String, List<BaseItemDto>>()
+        effectiveSeasons.forEach { (k, _) -> map[k] = emptyList() }
+        allEpisodes.groupBy { seasonKeyForEpisode(it, seasons) }.forEach { (k, eps) ->
+            map[k] = eps.sortedWith(compareBy<BaseItemDto> { it.parentIndexNumber ?: 0 }.thenBy { it.indexNumber ?: 0 })
+        }
+        map
+    }
+
+    val visibleEpisodes = remember(selectedSeasonKey, episodesBySeason, allEpisodes) {
+        when (selectedSeasonKey) {
+            "ALL" -> allEpisodes.sortedWith(compareBy<BaseItemDto> { it.parentIndexNumber ?: 0 }.thenBy { it.indexNumber ?: 0 })
+            null -> emptyList()
+            else -> episodesBySeason[selectedSeasonKey].orEmpty()
+        }
+    }
 
     fun load() {
         isLoading = true
@@ -116,22 +159,9 @@ fun DetailScreen(
                 .onSuccess { dto ->
                     item = dto
                     selectedSourceId = dto.mediaSources.firstOrNull()?.id
-                    collections = repository.getCollectionsForItem(itemId).getOrDefault(emptyList())
-                    similar = repository.getSimilarItems(itemId).getOrDefault(emptyList())
+                    isLoading = false
 
-                    val mainDirector = dto.directors.firstOrNull()
-                    if (mainDirector != null && mainDirector.id.isNotBlank()) {
-                        directorForRow = mainDirector.id to mainDirector.name
-                        moreByDirector = repository.getItemsByPerson(mainDirector.id)
-                            .getOrDefault(emptyList())
-                            .filter { it.id != dto.id }
-                            .take(18)
-                    } else {
-                        directorForRow = null
-                        moreByDirector = emptyList()
-                    }
-
-                    // Load FilmAffinity rating asynchronously without blocking the detail screen
+                    // Fetch FilmAffinity rating asynchronously without blocking
                     val imdbId = dto.providerIds.entries.firstOrNull { it.key.equals("Imdb", ignoreCase = true) }?.value
                     val faId = dto.providerIds.entries.firstOrNull { it.key.equals("FilmAffinity", ignoreCase = true) }?.value
                     if (!imdbId.isNullOrBlank() || !faId.isNullOrBlank()) {
@@ -139,30 +169,61 @@ fun DetailScreen(
                             filmAffinityRating = ExternalRatings.getFilmAffinityRating(imdbId, faId)
                         }
                     }
+
+                    // For Series: fetch seasons + ALL episodes in parallel in one single batch call (0ms tab switching!)
                     if (dto.isSeries) {
-                        val sList = repository.getSeasons(dto.id).getOrDefault(emptyList())
-                        seasons = sList
-                        val initial = sList.firstOrNull()
-                        selectedSeason = initial
-                        if (initial != null) {
-                            episodes = repository.getEpisodes(dto.id, initial.id).getOrDefault(emptyList())
+                        isLoadingSeries = true
+                        scope.launch {
+                            coroutineScope {
+                                val sDef = async { repository.getSeasons(dto.id).getOrDefault(emptyList()) }
+                                val epDef = async { repository.getEpisodes(dto.id, seasonId = null).getOrDefault(emptyList()) }
+                                val sList = sDef.await()
+                                val epList = epDef.await().sortedWith(
+                                    compareBy<BaseItemDto> { it.parentIndexNumber ?: 0 }.thenBy { it.indexNumber ?: 0 }
+                                )
+                                seasons = sList
+                                allEpisodes = epList
+                                val nextEp = epList.firstOrNull { !it.isPlayed } ?: epList.firstOrNull()
+                                selectedSeasonKey = when {
+                                    nextEp != null -> seasonKeyForEpisode(nextEp, sList)
+                                    sList.isNotEmpty() -> sList.first().id
+                                    epList.isNotEmpty() -> "S${epList.first().parentIndexNumber ?: 1}"
+                                    else -> null
+                                }
+                                isLoadingSeries = false
+                            }
                         }
                     }
+
+                    // Fetch secondary strips in parallel without blocking header/episodes
+                    scope.launch {
+                        similar = repository.getSimilarItems(itemId).getOrDefault(emptyList())
+                    }
+                    scope.launch {
+                        collections = repository.getCollectionsForItem(itemId).getOrDefault(emptyList())
+                    }
+                    val mainDirector = dto.directors.firstOrNull()
+                    if (mainDirector != null && mainDirector.id.isNotBlank()) {
+                        directorForRow = mainDirector.id to mainDirector.name
+                        scope.launch {
+                            moreByDirector = repository.getItemsByPerson(mainDirector.id)
+                                .getOrDefault(emptyList())
+                                .filter { it.id != dto.id }
+                                .take(24)
+                        }
+                    } else {
+                        directorForRow = null
+                        moreByDirector = emptyList()
+                    }
                 }
-                .onFailure { err -> error = err.message ?: "Error al cargar la ficha" }
-            isLoading = false
+                .onFailure { err ->
+                    error = err.message ?: "Error al cargar la ficha"
+                    isLoading = false
+                }
         }
     }
 
     LaunchedEffect(itemId) { load() }
-
-    LaunchedEffect(selectedSeason) {
-        val s = selectedSeason
-        val dto = item
-        if (s != null && dto != null && dto.isSeries) {
-            episodes = repository.getEpisodes(dto.id, s.id).getOrDefault(emptyList())
-        }
-    }
 
     if (isLoading && item == null) {
         CinefinLoadingView("Abriendo ficha…")
@@ -212,13 +273,37 @@ fun DetailScreen(
             verticalArrangement = Arrangement.spacedBy(30.dp)
         ) {
             item(key = "top_back") {
-                Box(modifier = Modifier.padding(horizontal = 42.dp)) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 42.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     CinefinButton(
                         text = s.back,
                         icon = Icons.Rounded.ArrowBack,
                         primary = false,
                         onClick = onBack
                     )
+                    if (dto.isEpisode && !dto.seriesId.isNullOrBlank()) {
+                        CinefinButton(
+                            text = if (s.isEnglish) {
+                                dto.seriesName?.let { "Full series: $it" } ?: "Go to full series"
+                            } else {
+                                dto.seriesName?.let { "Ver serie completa: $it" } ?: "Ver toda la serie"
+                            },
+                            icon = Icons.Rounded.Tv,
+                            primary = true,
+                            onClick = {
+                                onOpenItem(
+                                    BaseItemDto(
+                                        id = dto.seriesId,
+                                        name = dto.seriesName ?: "Serie",
+                                        type = "Series"
+                                    )
+                                )
+                            }
+                        )
+                    }
                 }
             }
 
@@ -437,6 +522,23 @@ fun DetailScreen(
                             }
                         }
 
+                        // Clickable Series link for Episodes
+                        if (dto.isEpisode && !dto.seriesId.isNullOrBlank()) {
+                            CinefinFilterChip(
+                                label = "↗ ${dto.seriesName ?: "Serie"}${dto.parentIndexNumber?.let { " · T$it" } ?: ""}${dto.indexNumber?.let { "·E$it" } ?: ""}",
+                                selected = true,
+                                onClick = {
+                                    onOpenItem(
+                                        BaseItemDto(
+                                            id = dto.seriesId,
+                                            name = dto.seriesName ?: "Serie",
+                                            type = "Series"
+                                        )
+                                    )
+                                }
+                            )
+                        }
+
                         // Clickable Directors
                         if (dto.directors.isNotEmpty()) {
                             FlowRow(
@@ -553,19 +655,19 @@ fun DetailScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             if (dto.isSeries) {
-                                val nextEp = episodes.firstOrNull { !it.isPlayed } ?: episodes.firstOrNull()
+                                val nextEp = allEpisodes.firstOrNull { !it.isPlayed } ?: allEpisodes.firstOrNull()
                                 if (nextEp != null) {
                                     val epLabel = "T${nextEp.parentIndexNumber ?: 1}·E${nextEp.indexNumber ?: 1}"
                                     CinefinButton(
                                         text = if (nextEp.resumePositionMs > 30_000L)
                                             "Continuar en español ($epLabel)"
-                                        else "En español ($epLabel)",
+                                        else if (s.isEnglish) "Play ($epLabel)" else "Reproducir ($epLabel)",
                                         icon = Icons.Rounded.PlayArrow,
                                         primary = true,
                                         onClick = { onPlay(nextEp, nextEp.resumePositionMs, AudioMode.SPANISH_AUDIO, null) }
                                     )
                                     CinefinButton(
-                                        text = "Con subtítulos",
+                                        text = s.playWithSubs,
                                         icon = Icons.Rounded.Subtitles,
                                         primary = false,
                                         onClick = { onPlay(nextEp, nextEp.resumePositionMs, AudioMode.WITH_SPANISH_SUBS, null) }
@@ -649,62 +751,116 @@ fun DetailScreen(
                 }
             }
 
-            // Seasons & Episodes (Series)
-            if (dto.isSeries && seasons.isNotEmpty()) {
+            // Seasons & Episodes (Series) — single fast batch load, instant 0ms switching, all seasons & episodes
+            if (dto.isSeries) {
                 item(key = "seasons") {
+                    val seasonTabsState = rememberLazyListState()
+                    val epRowState = rememberLazyListState()
+                    val totalWatched = remember(allEpisodes) { allEpisodes.count { it.isPlayed } }
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         CinefinSectionHeader(
-                            title = "Episodios",
-                            eyebrow = "TEMPORADAS",
+                            title = if (s.isEnglish) "Seasons & episodes" else "Temporadas y episodios",
+                            eyebrow = when {
+                                isLoadingSeries -> if (s.isEnglish) "LOADING EPISODES…" else "CARGANDO EPISODIOS…"
+                                effectiveSeasons.isNotEmpty() -> "${effectiveSeasons.size} ${if (s.isEnglish) "SEASONS" else "TEMPORADAS"} · ${allEpisodes.size} EP. · $totalWatched ${if (s.isEnglish) "WATCHED" else "VISTOS"}"
+                                else -> "SERIES"
+                            },
+                            onScrollLeft = if (visibleEpisodes.isNotEmpty()) ({ scope.launch { epRowState.animateScrollBy(-680f) } }) else null,
+                            onScrollRight = if (visibleEpisodes.isNotEmpty()) ({ scope.launch { epRowState.animateScrollBy(680f) } }) else null,
                             modifier = Modifier.padding(horizontal = 42.dp)
                         )
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 42.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(seasons, key = { it.id }) { season ->
-                                CinefinFilterChip(
-                                    label = season.name,
-                                    selected = selectedSeason?.id == season.id,
-                                    onClick = { selectedSeason = season }
+                        if (isLoadingSeries && allEpisodes.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 42.dp, vertical = 18.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Text(
+                                    text = if (s.isEnglish) "Loading all seasons and episodes…" else "Cargando todas las temporadas y capítulos…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = CinefinColors.TextSecondary
                                 )
                             }
-                        }
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 42.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            items(episodes, key = { it.id }) { ep ->
-                                CinefinLandscapeCard(
-                                    item = ep,
-                                    imageUrl = repository.thumbOrBackdropUrl(ep, maxWidth = 640),
-                                    badgeText = if (ep.isPlayed) "VISTO" else null,
-                                    subtitleOverride = listOfNotNull(
-                                        ep.indexNumber?.let { "Ep. $it" },
-                                        ep.formattedRuntime
-                                    ).joinToString(" · "),
-                                    onClick = { onPlay(ep, ep.resumePositionMs, AudioMode.SPANISH_AUDIO, null) }
-                                )
+                        } else if (effectiveSeasons.isNotEmpty()) {
+                            LazyRow(
+                                state = seasonTabsState,
+                                contentPadding = PaddingValues(horizontal = 42.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(effectiveSeasons, key = { it.first }) { (sKey, sName) ->
+                                    val sEps = episodesBySeason[sKey].orEmpty()
+                                    val sWatched = sEps.count { it.isPlayed }
+                                    val countTag = if (sEps.isNotEmpty()) " ($sWatched/${sEps.size})" else ""
+                                    CinefinFilterChip(
+                                        label = "$sName$countTag",
+                                        selected = selectedSeasonKey == sKey,
+                                        onClick = { selectedSeasonKey = sKey }
+                                    )
+                                }
+                                if (effectiveSeasons.size > 1 && allEpisodes.isNotEmpty()) {
+                                    item(key = "ALL") {
+                                        CinefinFilterChip(
+                                            label = if (s.isEnglish) "All (${allEpisodes.size})" else "Todas (${allEpisodes.size})",
+                                            selected = selectedSeasonKey == "ALL",
+                                            onClick = { selectedSeasonKey = "ALL" }
+                                        )
+                                    }
+                                }
+                            }
+                            if (visibleEpisodes.isNotEmpty()) {
+                                LazyRow(
+                                    state = epRowState,
+                                    contentPadding = PaddingValues(horizontal = 42.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    items(visibleEpisodes, key = { it.id }) { ep ->
+                                        val code = if (selectedSeasonKey == "ALL") {
+                                            "T${ep.parentIndexNumber ?: 1}·E${ep.indexNumber ?: 1}"
+                                        } else {
+                                            ep.indexNumber?.let { "Ep. $it" } ?: "Ep."
+                                        }
+                                        CinefinLandscapeCard(
+                                            item = ep,
+                                            imageUrl = repository.thumbOrBackdropUrl(ep, maxWidth = 640),
+                                            badgeText = when {
+                                                ep.isPlayed -> if (s.isEnglish) "WATCHED" else "VISTO"
+                                                ep.resumePositionMs > 30_000L -> if (s.isEnglish) "RESUME" else "CONTINUAR"
+                                                else -> code
+                                            },
+                                            subtitleOverride = listOfNotNull(
+                                                code,
+                                                ep.name.takeIf { it.isNotBlank() },
+                                                ep.formattedRuntime
+                                            ).joinToString(" · "),
+                                            onClick = { onPlay(ep, ep.resumePositionMs, AudioMode.SPANISH_AUDIO, null) }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Cast & Crew
+            // Cast & Crew (ALL cast members + horizontal scroll buttons)
             if (dto.cast.isNotEmpty()) {
                 item(key = "cast") {
+                    val castRowState = rememberLazyListState()
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         CinefinSectionHeader(
                             title = s.castTitle,
-                            eyebrow = if (s.isEnglish) "ACTORS" else "INTÉRPRETES",
+                            eyebrow = "${dto.cast.size} ${if (s.isEnglish) "ACTORS" else "INTÉRPRETES"}",
+                            onScrollLeft = { scope.launch { castRowState.animateScrollBy(-620f) } },
+                            onScrollRight = { scope.launch { castRowState.animateScrollBy(620f) } },
                             modifier = Modifier.padding(horizontal = 42.dp)
                         )
                         LazyRow(
+                            state = castRowState,
                             contentPadding = PaddingValues(horizontal = 42.dp),
                             horizontalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            items(dto.cast.take(20), key = { "${it.id}_${it.role}" }) { person ->
+                            items(dto.cast, key = { "${it.id}_${it.role}_${it.name}" }) { person ->
                                 CinefinPersonCard(
                                     name = person.name,
                                     role = person.role,
@@ -720,13 +876,17 @@ fun DetailScreen(
             // 1. Similar films (Afines)
             if (similar.isNotEmpty()) {
                 item(key = "similar") {
+                    val simRowState = rememberLazyListState()
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         CinefinSectionHeader(
                             title = s.similarTitle,
                             eyebrow = s.similarEyebrow,
+                            onScrollLeft = { scope.launch { simRowState.animateScrollBy(-620f) } },
+                            onScrollRight = { scope.launch { simRowState.animateScrollBy(620f) } },
                             modifier = Modifier.padding(horizontal = 42.dp)
                         )
                         LazyRow(
+                            state = simRowState,
                             contentPadding = PaddingValues(horizontal = 42.dp),
                             horizontalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
@@ -746,15 +906,19 @@ fun DetailScreen(
             val dirInfo = directorForRow
             if (dirInfo != null && moreByDirector.isNotEmpty()) {
                 item(key = "more_by_director") {
+                    val dirRowState = rememberLazyListState()
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         CinefinSectionHeader(
                             title = "${s.moreByDirector} ${dirInfo.second}",
                             eyebrow = s.moreByDirectorEyebrow,
                             actionLabel = s.viewFilmography,
                             onActionClick = { onOpenPerson(dirInfo.first, dirInfo.second) },
+                            onScrollLeft = { scope.launch { dirRowState.animateScrollBy(-620f) } },
+                            onScrollRight = { scope.launch { dirRowState.animateScrollBy(620f) } },
                             modifier = Modifier.padding(horizontal = 42.dp)
                         )
                         LazyRow(
+                            state = dirRowState,
                             contentPadding = PaddingValues(horizontal = 42.dp),
                             horizontalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
@@ -773,13 +937,17 @@ fun DetailScreen(
             // 3. Collections containing this film (last!)
             if (collections.isNotEmpty()) {
                 item(key = "in_collections") {
+                    val colRowState = rememberLazyListState()
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         CinefinSectionHeader(
                             title = s.inCollectionsTitle,
                             eyebrow = s.collectionsTitle.uppercase(),
+                            onScrollLeft = { scope.launch { colRowState.animateScrollBy(-620f) } },
+                            onScrollRight = { scope.launch { colRowState.animateScrollBy(620f) } },
                             modifier = Modifier.padding(horizontal = 42.dp)
                         )
                         LazyRow(
+                            state = colRowState,
                             contentPadding = PaddingValues(horizontal = 42.dp),
                             horizontalArrangement = Arrangement.spacedBy(16.dp)
                         ) {

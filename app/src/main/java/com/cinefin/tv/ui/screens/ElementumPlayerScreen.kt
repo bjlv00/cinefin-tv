@@ -105,6 +105,7 @@ import com.cinefin.tv.data.api.ElementumPlaybackSession
 import com.cinefin.tv.data.api.OpenSubtitleResult
 import com.cinefin.tv.data.api.OpenSubtitlesClient
 import com.cinefin.tv.ui.components.CinefinButton
+import com.cinefin.tv.ui.components.CinefinDpadSeekBar
 import com.cinefin.tv.ui.components.CinefinFilmReelLoader
 import com.cinefin.tv.ui.components.CinefinFilterChip
 import com.cinefin.tv.ui.i18n.LocalStrings
@@ -906,10 +907,18 @@ fun ElementumPlayerScreen(
                         .padding(horizontal = 32.dp, vertical = 22.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    val frac = if (durMs > 0) (posMs.toFloat() / durMs).coerceIn(0f, 1f) else 0f
-                    Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(2.dp))) {
-                        Box(Modifier.fillMaxWidth(frac).height(4.dp).background(CinefinColors.Accent, RoundedCornerShape(2.dp)))
-                    }
+                    CinefinDpadSeekBar(
+                        positionMs = posMs,
+                        durationMs = durMs,
+                        onSeek = { targetMs ->
+                            exoPlayer.seekTo(targetMs)
+                            posMs = targetMs
+                            hudTick++
+                        },
+                        onInteraction = { hudTick++ },
+                        formatTime = ::fmtMs,
+                        stepSeconds = 15
+                    )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(fmtMs(posMs), fontSize = 12.sp, color = CinefinColors.TextSecondary)
                         Text(if (durMs > 0) "-${fmtMs((durMs - posMs).coerceAtLeast(0L))}" else "", fontSize = 12.sp, color = CinefinColors.TextSecondary)

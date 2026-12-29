@@ -124,7 +124,7 @@ interface JellyfinApi {
         @Path("seriesId") seriesId: String,
         @Query("UserId") userId: String,
         @Query("SeasonId") seasonId: String? = null,
-        @Query("Fields") fields: String = "Overview,MediaSources,MediaStreams,PrimaryImageTag,RunTimeTicks"
+        @Query("Fields") fields: String = EPISODE_LIST_FIELDS
     ): ItemsResponse
 
     @GET("Shows/NextUp")
@@ -226,6 +226,8 @@ interface JellyfinApi {
     companion object {
         const val DEFAULT_FIELDS =
             "Overview,Genres,ProductionLocations,CommunityRating,CriticRating,OfficialRating,DateCreated,PremiereDate,PrimaryImageAspectRatio,People,OriginalTitle,MediaSources"
+        const val EPISODE_LIST_FIELDS =
+            "Overview,PrimaryImageTag,RunTimeTicks,DateCreated,PremiereDate"
         const val DETAIL_FIELDS =
             "Overview,Genres,ProductionLocations,CommunityRating,CriticRating,OfficialRating,DateCreated,PremiereDate,People,OriginalTitle,Taglines,Studios,Tags,MediaSources,MediaStreams,RecursiveItemCount,ChildCount,ProviderIds,RemoteTrailers,Chapters"
     }

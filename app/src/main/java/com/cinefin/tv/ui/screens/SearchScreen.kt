@@ -16,9 +16,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -279,20 +283,25 @@ fun SearchScreen(
             } else {
                 if (results.people.isNotEmpty()) {
                     item(key = "res_people") {
+                        val rowState = rememberLazyListState()
+                        val scope = rememberCoroutineScope()
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             CinefinSectionHeader(
-                                title = "Directores e intérpretes",
-                                eyebrow = "${results.people.size} RESULTADOS",
+                                title = if (s.isEnglish) "Directors & cast (open filmography)" else "Directores e intérpretes (ver filmografía)",
+                                eyebrow = "${results.people.size} ${if (s.isEnglish) "PROFILES" else "PERFILES"}",
+                                onScrollLeft = { scope.launch { rowState.animateScrollBy(-560f) } },
+                                onScrollRight = { scope.launch { rowState.animateScrollBy(560f) } },
                                 modifier = Modifier.padding(horizontal = 42.dp)
                             )
                             LazyRow(
+                                state = rowState,
                                 contentPadding = PaddingValues(horizontal = 42.dp),
                                 horizontalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
                                 items(results.people, key = { it.id }) { person ->
                                     CinefinPersonCard(
                                         name = person.name,
-                                        role = null,
+                                        role = if (s.isEnglish) "View profile ›" else "Ver ficha ›",
                                         imageUrl = repository.personImageUrl(
                                             person.id,
                                             person.imageTags["Primary"]
@@ -307,13 +316,18 @@ fun SearchScreen(
 
                 if (results.collections.isNotEmpty()) {
                     item(key = "res_collections") {
+                        val rowState = rememberLazyListState()
+                        val scope = rememberCoroutineScope()
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             CinefinSectionHeader(
                                 title = "Colecciones",
                                 eyebrow = "${results.collections.size} COLECCIONES",
+                                onScrollLeft = { scope.launch { rowState.animateScrollBy(-620f) } },
+                                onScrollRight = { scope.launch { rowState.animateScrollBy(620f) } },
                                 modifier = Modifier.padding(horizontal = 42.dp)
                             )
                             LazyRow(
+                                state = rowState,
                                 contentPadding = PaddingValues(horizontal = 42.dp),
                                 horizontalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
@@ -331,13 +345,18 @@ fun SearchScreen(
 
                 if (results.movies.isNotEmpty()) {
                     item(key = "res_movies") {
+                        val rowState = rememberLazyListState()
+                        val scope = rememberCoroutineScope()
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             CinefinSectionHeader(
-                                title = "Películas",
-                                eyebrow = "${results.movies.size} RESULTADOS",
+                                title = if (s.isEnglish) "Movies" else "Películas",
+                                eyebrow = "${results.movies.size} ${if (s.isEnglish) "RESULTS" else "RESULTADOS"}",
+                                onScrollLeft = { scope.launch { rowState.animateScrollBy(-620f) } },
+                                onScrollRight = { scope.launch { rowState.animateScrollBy(620f) } },
                                 modifier = Modifier.padding(horizontal = 42.dp)
                             )
                             LazyRow(
+                                state = rowState,
                                 contentPadding = PaddingValues(horizontal = 42.dp),
                                 horizontalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
@@ -355,13 +374,18 @@ fun SearchScreen(
 
                 if (results.series.isNotEmpty()) {
                     item(key = "res_series") {
+                        val rowState = rememberLazyListState()
+                        val scope = rememberCoroutineScope()
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             CinefinSectionHeader(
                                 title = "Series",
-                                eyebrow = "${results.series.size} RESULTADOS",
+                                eyebrow = "${results.series.size} ${if (s.isEnglish) "RESULTS" else "RESULTADOS"}",
+                                onScrollLeft = { scope.launch { rowState.animateScrollBy(-620f) } },
+                                onScrollRight = { scope.launch { rowState.animateScrollBy(620f) } },
                                 modifier = Modifier.padding(horizontal = 42.dp)
                             )
                             LazyRow(
+                                state = rowState,
                                 contentPadding = PaddingValues(horizontal = 42.dp),
                                 horizontalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
