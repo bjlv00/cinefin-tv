@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import com.cinefin.tv.data.api.JellyfinRepository
 import com.cinefin.tv.ui.components.CinefinBrandMark
 import com.cinefin.tv.ui.components.CinefinButton
+import com.cinefin.tv.ui.components.dpadTextFieldNav
 import com.cinefin.tv.ui.theme.CinefinColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -268,7 +269,9 @@ fun LoginScreen(
                             imeAction = ImeAction.Done
                         ),
                         keyboardActions = KeyboardActions(onDone = { connectToServer() }),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .dpadTextFieldNav(currentText = serverUrl, allowRightExitWhenEmpty = false)
                     )
 
                     AnimatedVisibility(visible = !errorMessage.isNullOrBlank()) {
@@ -376,7 +379,9 @@ fun LoginScreen(
                         singleLine = true,
                         colors = fieldColors,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .dpadTextFieldNav(currentText = username, allowRightExitWhenEmpty = false)
                     )
                     OutlinedTextField(
                         value = password,
@@ -390,7 +395,9 @@ fun LoginScreen(
                             imeAction = ImeAction.Done
                         ),
                         keyboardActions = KeyboardActions(onDone = { performPasswordLogin() }),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .dpadTextFieldNav(currentText = password, allowRightExitWhenEmpty = false)
                     )
 
                     AnimatedVisibility(visible = !errorMessage.isNullOrBlank()) {

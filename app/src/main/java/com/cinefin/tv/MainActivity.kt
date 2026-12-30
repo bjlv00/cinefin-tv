@@ -422,6 +422,33 @@ private fun CinefinRoot(
             }
 
             Box(modifier = Modifier.weight(1f)) {
+                val saveableHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                val screenKey = remember(current) {
+                    when (current) {
+                        is AppDestination.Main -> "tab_${current.tab.name}"
+                        is AppDestination.Detail -> "detail_${current.itemId}"
+                        is AppDestination.CollectionDetail -> "col_${current.collectionId}"
+                        is AppDestination.PersonDetail -> "person_${current.personId}"
+                        AppDestination.YearSummary -> "year_summary"
+                        is AppDestination.Player -> "player_${current.itemId}"
+                        is AppDestination.ElementumPlayer -> "elplayer_${current.tmdbId}"
+                    }
+                }
+                val lastKey = remember { mutableStateOf(screenKey) }
+                LaunchedEffect(screenKey) {
+                    if (lastKey.value != screenKey &&
+                        (lastKey.value.startsWith("detail_") ||
+                            lastKey.value.startsWith("col_") ||
+                            lastKey.value.startsWith("person_") ||
+                            lastKey.value.startsWith("player_") ||
+                            lastKey.value == "year_summary")
+                    ) {
+                        com.cinefin.tv.ui.components.FocusMemory.requestRestore(screenKey)
+                    }
+                    lastKey.value = screenKey
+                }
+                saveableHolder.SaveableStateProvider(screenKey) {
+                    CompositionLocalProvider(com.cinefin.tv.ui.components.LocalFocusScreenKey provides screenKey) {
                 when (current) {
                     is AppDestination.Main -> when (current.tab) {
                         TopTab.HOME -> HomeScreen(
@@ -553,6 +580,8 @@ private fun CinefinRoot(
 
                     is AppDestination.Player -> Unit
                     is AppDestination.ElementumPlayer -> Unit
+                }
+                    }
                 }
             }
         }

@@ -39,7 +39,13 @@ import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
@@ -89,6 +95,72 @@ import com.cinefin.tv.data.model.BaseItemDto
 import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.navigation.TopTab
 import com.cinefin.tv.ui.theme.CinefinColors
+
+val LocalFocusScreenKey = compositionLocalOf { "" }
+
+object FocusMemory {
+    private val lastFocused = mutableMapOf<String, String>()
+    val pendingScreen = mutableStateOf<String?>(null)
+    val restoreToken = mutableIntStateOf(0)
+
+    fun rememberFocused(screenKey: String, itemKey: String) {
+        if (screenKey.isNotBlank() && itemKey.isNotBlank()) {
+            lastFocused[screenKey] = itemKey
+        }
+    }
+
+    fun getLastFocused(screenKey: String): String? = lastFocused[screenKey]
+
+    fun requestRestore(screenKey: String) {
+        if (screenKey.isNotBlank() && lastFocused.containsKey(screenKey)) {
+            pendingScreen.value = screenKey
+            restoreToken.intValue += 1
+        }
+    }
+
+    fun consumeIfMatched(screenKey: String, itemKey: String): Boolean {
+        if (pendingScreen.value == screenKey && lastFocused[screenKey] == itemKey) {
+            pendingScreen.value = null
+            return true
+        }
+        return false
+    }
+}
+
+fun Modifier.dpadTextFieldNav(
+    currentText: String = "",
+    allowLeftExitWhenEmpty: Boolean = true,
+    allowRightExitWhenEmpty: Boolean = true
+): Modifier = composed {
+    val fm = LocalFocusManager.current
+    onPreviewKeyEvent { ev ->
+        if (ev.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN) {
+            when (ev.nativeKeyEvent.keyCode) {
+                android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    fm.moveFocus(FocusDirection.Down)
+                    true
+                }
+                android.view.KeyEvent.KEYCODE_DPAD_UP -> {
+                    fm.moveFocus(FocusDirection.Up)
+                    true
+                }
+                android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (allowLeftExitWhenEmpty && currentText.isEmpty()) {
+                        fm.moveFocus(FocusDirection.Left)
+                        true
+                    } else false
+                }
+                android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (allowRightExitWhenEmpty && currentText.isEmpty()) {
+                        fm.moveFocus(FocusDirection.Right)
+                        true
+                    } else false
+                }
+                else -> false
+            }
+        } else false
+    }
+}
 
 @Composable
 fun CinefinBrandMark(
@@ -724,6 +796,16 @@ fun CinefinPosterCard(
     width: Dp = 152.dp,
     showSubtitle: Boolean = true
 ) {
+    val screenKey = LocalFocusScreenKey.current
+    val itemKey = "poster_${item.id}"
+    val cardFocus = remember(screenKey, itemKey) { FocusRequester() }
+    val restoreTick = FocusMemory.restoreToken.intValue
+    LaunchedEffect(restoreTick, screenKey, itemKey) {
+        if (FocusMemory.consumeIfMatched(screenKey, itemKey)) {
+            kotlinx.coroutines.delay(60)
+            runCatching { cardFocus.requestFocus() }
+        }
+    }
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.055f else 1f,
@@ -734,11 +816,18 @@ fun CinefinPosterCard(
     Column(
         modifier = modifier
             .width(width)
-            .onFocusChanged { focused = it.isFocused }
+            .focusRequester(cardFocus)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) FocusMemory.rememberFocused(screenKey, itemKey)
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    FocusMemory.rememberFocused(screenKey, itemKey)
+                    onClick()
+                }
             )
     ) {
         Box(
@@ -890,6 +979,16 @@ fun CinefinLandscapeCard(
     badgeText: String? = null,
     subtitleOverride: String? = null
 ) {
+    val screenKey = LocalFocusScreenKey.current
+    val itemKey = "land_${item.id}"
+    val cardFocus = remember(screenKey, itemKey) { FocusRequester() }
+    val restoreTick = FocusMemory.restoreToken.intValue
+    LaunchedEffect(restoreTick, screenKey, itemKey) {
+        if (FocusMemory.consumeIfMatched(screenKey, itemKey)) {
+            kotlinx.coroutines.delay(60)
+            runCatching { cardFocus.requestFocus() }
+        }
+    }
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.045f else 1f,
@@ -900,11 +999,18 @@ fun CinefinLandscapeCard(
     Column(
         modifier = modifier
             .width(width)
-            .onFocusChanged { focused = it.isFocused }
+            .focusRequester(cardFocus)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) FocusMemory.rememberFocused(screenKey, itemKey)
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    FocusMemory.rememberFocused(screenKey, itemKey)
+                    onClick()
+                }
             )
     ) {
         Box(
@@ -1020,6 +1126,16 @@ fun CinefinPersonCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val screenKey = LocalFocusScreenKey.current
+    val itemKey = "person_$name"
+    val cardFocus = remember(screenKey, itemKey) { FocusRequester() }
+    val restoreTick = FocusMemory.restoreToken.intValue
+    LaunchedEffect(restoreTick, screenKey, itemKey) {
+        if (FocusMemory.consumeIfMatched(screenKey, itemKey)) {
+            kotlinx.coroutines.delay(60)
+            runCatching { cardFocus.requestFocus() }
+        }
+    }
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.06f else 1f,
@@ -1029,11 +1145,18 @@ fun CinefinPersonCard(
     Column(
         modifier = modifier
             .width(106.dp)
-            .onFocusChanged { focused = it.isFocused }
+            .focusRequester(cardFocus)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) FocusMemory.rememberFocused(screenKey, itemKey)
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    FocusMemory.rememberFocused(screenKey, itemKey)
+                    onClick()
+                }
             ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

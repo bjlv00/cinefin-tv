@@ -47,6 +47,7 @@ import com.cinefin.tv.ui.components.CinefinFilterChip
 import com.cinefin.tv.ui.components.CinefinLoadingView
 import com.cinefin.tv.ui.components.CinefinPosterCard
 import com.cinefin.tv.ui.components.CinefinSectionHeader
+import com.cinefin.tv.ui.components.dpadTextFieldNav
 import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.theme.CinefinColors
 import kotlinx.coroutines.launch
@@ -121,7 +122,9 @@ fun CollectionsScreen(
                     focusedContainerColor = CinefinColors.SurfaceElevated,
                     unfocusedContainerColor = CinefinColors.SurfaceElevated
                 ),
-                modifier = Modifier.width(260.dp)
+                modifier = Modifier
+                    .width(260.dp)
+                    .dpadTextFieldNav(currentText = filterQuery)
             )
         }
 

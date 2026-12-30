@@ -87,6 +87,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.cinefin.tv.data.api.ElementumClient
@@ -597,6 +599,12 @@ fun ElementumScreen(
                                                 elFocusManager.moveFocus(FocusDirection.Up)
                                                 true
                                             }
+                                            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                                if (query.isEmpty()) {
+                                                    elFocusManager.moveFocus(FocusDirection.Left)
+                                                    true
+                                                } else false
+                                            }
                                             else -> false
                                         }
                                     } else false
@@ -1088,6 +1096,10 @@ private fun ElementumStreamSelectorOverlay(
         }
     }
 
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1386,6 +1398,7 @@ private fun ElementumStreamSelectorOverlay(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -1402,8 +1415,12 @@ private fun ElementumPersonCreditsOverlay(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var showType by remember { mutableStateOf("movies") }
+    val pCloseFocus = remember { FocusRequester() }
 
-    BackHandler { onDismiss() }
+    LaunchedEffect(Unit) {
+        delay(80)
+        runCatching { pCloseFocus.requestFocus() }
+    }
 
     LaunchedEffect(person.tmdbId) {
         loading = true
@@ -1417,6 +1434,10 @@ private fun ElementumPersonCreditsOverlay(
         loading = false
     }
 
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1460,7 +1481,7 @@ private fun ElementumPersonCreditsOverlay(
                                 onClick = { showType = "shows" }
                             )
                         }
-                        CinefinButton(text = s.close, icon = Icons.Rounded.Close, primary = false, onClick = onDismiss)
+                        CinefinButton(text = s.close, icon = Icons.Rounded.Close, primary = false, modifier = Modifier.focusRequester(pCloseFocus), onClick = onDismiss)
                     }
                 }
                 when {
@@ -1479,6 +1500,7 @@ private fun ElementumPersonCreditsOverlay(
                 }
             }
         }
+    }
     }
 }
 

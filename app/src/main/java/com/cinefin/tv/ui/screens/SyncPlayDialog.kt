@@ -32,17 +32,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.cinefin.tv.data.api.JellyfinRepository
 import com.cinefin.tv.ui.components.CinefinButton
 import com.cinefin.tv.ui.components.CinefinFilmReelLoader
+import com.cinefin.tv.ui.components.dpadTextFieldNav
 import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.theme.CinefinColors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -62,6 +68,7 @@ fun SyncPlayDialog(
     var status by remember { mutableStateOf<String?>(null) }
     var newName by remember { mutableStateOf("Cinefin") }
     var nameFocused by remember { mutableStateOf(false) }
+    val firstFocus = remember { FocusRequester() }
 
     fun refresh() {
         loading = true
@@ -71,8 +78,16 @@ fun SyncPlayDialog(
         }
     }
 
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) {
+        refresh()
+        delay(80)
+        runCatching { firstFocus.requestFocus() }
+    }
 
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -156,12 +171,14 @@ fun SyncPlayDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { nameFocused = it.isFocused }
+                            .dpadTextFieldNav(currentText = newName)
                     )
                 }
                 CinefinButton(
                     text = if (s.isEnglish) "Create group" else "Crear grupo",
                     icon = Icons.Rounded.Add,
                     primary = true,
+                    modifier = Modifier.focusRequester(firstFocus),
                     onClick = {
                         val name = newName.trim().ifBlank { "Cinefin" }
                         scope.launch {
@@ -276,5 +293,6 @@ fun SyncPlayDialog(
                 }
             }
         }
+    }
     }
 }

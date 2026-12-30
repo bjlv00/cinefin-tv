@@ -1205,6 +1205,15 @@ fun SettingsScreen(
     }
 
     if (showLicenseDialog) {
+        val licenseCloseFocus = remember { FocusRequester() }
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(80)
+            runCatching { licenseCloseFocus.requestFocus() }
+        }
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showLicenseDialog = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1234,6 +1243,7 @@ fun SettingsScreen(
                         text = s.close,
                         icon = Icons.Rounded.Close,
                         primary = true,
+                        modifier = Modifier.focusRequester(licenseCloseFocus),
                         onClick = { showLicenseDialog = false }
                     )
                 }
@@ -1262,6 +1272,7 @@ fun SettingsScreen(
                     color = CinefinColors.TextSecondary
                 )
             }
+        }
         }
     }
     }

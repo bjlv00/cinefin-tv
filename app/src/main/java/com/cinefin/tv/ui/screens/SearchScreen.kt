@@ -69,6 +69,7 @@ import com.cinefin.tv.ui.components.CinefinFilterChip
 import com.cinefin.tv.ui.components.CinefinPersonCard
 import com.cinefin.tv.ui.components.CinefinPosterCard
 import com.cinefin.tv.ui.components.CinefinSectionHeader
+import com.cinefin.tv.ui.components.dpadTextFieldNav
 import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.theme.CinefinColors
 import kotlinx.coroutines.async
@@ -215,7 +216,9 @@ fun SearchScreen(
                         focusedContainerColor = CinefinColors.SurfaceElevated,
                         unfocusedContainerColor = CinefinColors.SurfaceElevated
                     ),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .dpadTextFieldNav(currentText = query)
                 )
                 if (query.isNotEmpty()) {
                     CinefinButton(
