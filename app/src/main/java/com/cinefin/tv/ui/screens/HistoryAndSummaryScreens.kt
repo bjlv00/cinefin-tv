@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -136,7 +137,8 @@ fun HistoryScreen(
 fun YearSummaryScreen(
     repository: JellyfinRepository,
     onBack: () -> Unit,
-    onOpenPerson: (String, String) -> Unit
+    onOpenPerson: (String, String) -> Unit,
+    onGoHome: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val s = LocalStrings.current
@@ -184,6 +186,12 @@ fun YearSummaryScreen(
                 icon = Icons.Rounded.ArrowBack,
                 primary = false,
                 onClick = onBack
+            )
+            CinefinButton(
+                text = if (s.isEnglish) "Home" else "Inicio",
+                icon = Icons.Rounded.Home,
+                primary = false,
+                onClick = onGoHome
             )
             Column {
                 Text(

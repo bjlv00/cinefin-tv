@@ -353,6 +353,12 @@ private fun CinefinRoot(
             item.directors.firstOrNull()?.name?.let { add(it) }
         }.joinToString(" · ").ifBlank { null }
 
+        // Ensure pressing Back during playback always returns to the title's detail page
+        val curDest = navigator.current
+        if (curDest !is AppDestination.Detail || curDest.itemId != item.id) {
+            navigator.navigate(AppDestination.Detail(item.id))
+        }
+
         navigator.navigate(
             AppDestination.Player(
                 itemId = item.id,
@@ -504,6 +510,7 @@ private fun CinefinRoot(
                         itemId = current.itemId,
                         repository = repository,
                         onBack = { navigator.pop() },
+                        onGoHome = { navigator.selectTab(TopTab.HOME) },
                         onPlay = { dto, startMs, mode, sourceId -> playItem(dto, startMs, mode, sourceId) },
                         onOpenItem = ::openItem,
                         onOpenCollection = { col ->
@@ -519,6 +526,7 @@ private fun CinefinRoot(
                         initialTitle = current.title,
                         repository = repository,
                         onBack = { navigator.pop() },
+                        onGoHome = { navigator.selectTab(TopTab.HOME) },
                         onOpenItem = ::openItem
                     )
 
@@ -527,6 +535,7 @@ private fun CinefinRoot(
                         personName = current.name,
                         repository = repository,
                         onBack = { navigator.pop() },
+                        onGoHome = { navigator.selectTab(TopTab.HOME) },
                         onOpenItem = ::openItem,
                         onOpenPerson = { id, name ->
                             navigator.navigate(AppDestination.PersonDetail(id, name))
@@ -536,6 +545,7 @@ private fun CinefinRoot(
                     AppDestination.YearSummary -> YearSummaryScreen(
                         repository = repository,
                         onBack = { navigator.pop() },
+                        onGoHome = { navigator.selectTab(TopTab.HOME) },
                         onOpenPerson = { id, name ->
                             navigator.navigate(AppDestination.PersonDetail(id, name))
                         }

@@ -89,7 +89,14 @@ fun SearchScreen(
     val session by repository.sessionFlow.collectAsState()
     val hasElementum = session.elementumEnabled && session.elementumUrl.isNotBlank()
     var searchSource by remember(hasElementum, session.defaultSearchSource) {
-        mutableStateOf(if (hasElementum && session.defaultSearchSource == "elementum") "elementum" else "jellyfin")
+        mutableStateOf(
+            when {
+                !hasElementum -> "jellyfin"
+                session.defaultSearchSource == "elementum" -> "elementum"
+                session.defaultSearchSource == "both" -> "both"
+                else -> "jellyfin"
+            }
+        )
     }
     var query by remember { mutableStateOf("") }
     val s = LocalStrings.current
@@ -130,17 +137,35 @@ fun SearchScreen(
         }
         isSearching = true
         delay(320)
-        if (searchSource == "elementum" && hasElementum) {
-            val cfg = ElementumConfig(session.elementumUrl, session.elementumUsername, session.elementumPassword)
-            val lang = if (s.isEnglish) "en" else "es"
-            coroutineScope {
-                val mDef = async { ElementumClient.search(cfg, term, "movie", lang).getOrDefault(emptyList()) }
-                val sDef = async { ElementumClient.search(cfg, term, "show", lang).getOrDefault(emptyList()) }
-                elMovies = mDef.await()
-                elShows = sDef.await()
+        when {
+            searchSource == "elementum" && hasElementum -> {
+                val cfg = ElementumConfig(session.elementumUrl, session.elementumUsername, session.elementumPassword)
+                val lang = if (s.isEnglish) "en" else "es"
+                results = SearchResults()
+                coroutineScope {
+                    val mDef = async { ElementumClient.search(cfg, term, "movie", lang).getOrDefault(emptyList()) }
+                    val sDef = async { ElementumClient.search(cfg, term, "show", lang).getOrDefault(emptyList()) }
+                    elMovies = mDef.await()
+                    elShows = sDef.await()
+                }
             }
-        } else {
-            repository.searchAll(term).onSuccess { results = it }
+            searchSource == "both" && hasElementum -> {
+                val cfg = ElementumConfig(session.elementumUrl, session.elementumUsername, session.elementumPassword)
+                val lang = if (s.isEnglish) "en" else "es"
+                coroutineScope {
+                    val jfDef = async { repository.searchAll(term).getOrDefault(SearchResults()) }
+                    val mDef = async { ElementumClient.search(cfg, term, "movie", lang).getOrDefault(emptyList()) }
+                    val sDef = async { ElementumClient.search(cfg, term, "show", lang).getOrDefault(emptyList()) }
+                    results = jfDef.await()
+                    elMovies = mDef.await()
+                    elShows = sDef.await()
+                }
+            }
+            else -> {
+                elMovies = emptyList()
+                elShows = emptyList()
+                repository.searchAll(term).onSuccess { results = it }
+            }
         }
         isSearching = false
     }
@@ -226,6 +251,11 @@ fun SearchScreen(
                         selected = searchSource == "elementum",
                         onClick = { searchSource = "elementum" }
                     )
+                    CinefinFilterChip(
+                        label = if (s.isEnglish) "Both" else "Ambos",
+                        selected = searchSource == "both",
+                        onClick = { searchSource = "both" }
+                    )
                 }
             }
 
@@ -281,13 +311,15 @@ fun SearchScreen(
 
         Spacer(Modifier.height(22.dp))
 
-        val hasAnyResult = if (searchSource == "elementum" && hasElementum) {
-            elMovies.isNotEmpty() || elShows.isNotEmpty()
-        } else {
-            results.movies.isNotEmpty() ||
-                results.series.isNotEmpty() ||
-                results.collections.isNotEmpty() ||
-                results.people.isNotEmpty()
+        val hasJf = results.movies.isNotEmpty() ||
+            results.series.isNotEmpty() ||
+            results.collections.isNotEmpty() ||
+            results.people.isNotEmpty()
+        val hasEl = elMovies.isNotEmpty() || elShows.isNotEmpty()
+        val hasAnyResult = when {
+            searchSource == "elementum" && hasElementum -> hasEl
+            searchSource == "both" && hasElementum -> hasJf || hasEl
+            else -> hasJf
         }
 
         LazyColumn(
@@ -338,52 +370,54 @@ fun SearchScreen(
                         )
                     }
                 }
-            } else if (searchSource == "elementum" && hasElementum) {
-                if (elMovies.isNotEmpty()) {
-                    item(key = "el_movies") {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            CinefinSectionHeader(
-                                title = if (s.isEnglish) "Movies (Elementum)" else "Películas (Elementum)",
-                                eyebrow = "${elMovies.size} ${if (s.isEnglish) "RESULTS" else "RESULTADOS"}",
-                                modifier = Modifier.padding(horizontal = 42.dp)
-                            )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 42.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                items(elMovies, key = { "elm_${it.tmdbId}" }) { elItem ->
-                                    SearchElementumCard(
-                                        item = elItem,
-                                        onClick = { onOpenElementumItem(elItem) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                if (elShows.isNotEmpty()) {
-                    item(key = "el_shows") {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            CinefinSectionHeader(
-                                title = if (s.isEnglish) "Series (Elementum)" else "Series (Elementum)",
-                                eyebrow = "${elShows.size} ${if (s.isEnglish) "RESULTS" else "RESULTADOS"}",
-                                modifier = Modifier.padding(horizontal = 42.dp)
-                            )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 42.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                items(elShows, key = { "els_${it.tmdbId}" }) { elItem ->
-                                    SearchElementumCard(
-                                        item = elItem,
-                                        onClick = { onOpenElementumItem(elItem) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             } else {
+                if ((searchSource == "elementum" || searchSource == "both") && hasElementum) {
+                    if (elMovies.isNotEmpty()) {
+                        item(key = "el_movies") {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                CinefinSectionHeader(
+                                    title = if (s.isEnglish) "Movies (Elementum)" else "Películas (Elementum)",
+                                    eyebrow = "${elMovies.size} ${if (s.isEnglish) "RESULTS" else "RESULTADOS"}",
+                                    modifier = Modifier.padding(horizontal = 42.dp)
+                                )
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 42.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    items(elMovies, key = { "elm_${it.tmdbId}" }) { elItem ->
+                                        SearchElementumCard(
+                                            item = elItem,
+                                            onClick = { onOpenElementumItem(elItem) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (elShows.isNotEmpty()) {
+                        item(key = "el_shows") {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                CinefinSectionHeader(
+                                    title = if (s.isEnglish) "Series (Elementum)" else "Series (Elementum)",
+                                    eyebrow = "${elShows.size} ${if (s.isEnglish) "RESULTS" else "RESULTADOS"}",
+                                    modifier = Modifier.padding(horizontal = 42.dp)
+                                )
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 42.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    items(elShows, key = { "els_${it.tmdbId}" }) { elItem ->
+                                        SearchElementumCard(
+                                            item = elItem,
+                                            onClick = { onOpenElementumItem(elItem) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (searchSource != "elementum" || !hasElementum) {
                 if (results.people.isNotEmpty()) {
                     item(key = "res_people") {
                         val rowState = rememberLazyListState()
@@ -502,6 +536,7 @@ fun SearchScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }

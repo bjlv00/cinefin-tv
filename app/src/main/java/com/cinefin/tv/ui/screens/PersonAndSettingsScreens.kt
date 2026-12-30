@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Storage
@@ -63,6 +64,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -109,7 +112,8 @@ fun PersonDetailScreen(
     repository: JellyfinRepository,
     onBack: () -> Unit,
     onOpenItem: (BaseItemDto) -> Unit,
-    onOpenPerson: (String, String) -> Unit = { _, _ -> }
+    onOpenPerson: (String, String) -> Unit = { _, _ -> },
+    onGoHome: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val s = LocalStrings.current
@@ -183,6 +187,12 @@ fun PersonDetailScreen(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
                 primary = false,
                 onClick = onBack
+            )
+            CinefinButton(
+                text = if (s.isEnglish) "Home" else "Inicio",
+                icon = Icons.Rounded.Home,
+                primary = false,
+                onClick = onGoHome
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -450,6 +460,7 @@ fun SettingsScreen(
     var updateProgress by remember { mutableStateOf(0) }
     var updateInfo by remember { mutableStateOf<AppReleaseInfo?>(null) }
     var updateMessage by remember { mutableStateOf<String?>(null) }
+    val updateDownloadFocus = remember { FocusRequester() }
     val elIsConfigured = session.elementumEnabled && session.elementumUrl.isNotBlank()
     var elExpanded by remember(elIsConfigured) { mutableStateOf(!elIsConfigured) }
     var elEnabled by remember(session.elementumEnabled) { mutableStateOf(session.elementumEnabled) }
@@ -489,13 +500,18 @@ fun SettingsScreen(
             SettingRow(if (s.isEnglish) "Default search source" else "Buscador por defecto") {
                 CinefinFilterChip(
                     label = "Jellyfin",
-                    selected = session.defaultSearchSource != "elementum",
+                    selected = session.defaultSearchSource != "elementum" && session.defaultSearchSource != "both",
                     onClick = { repository.prefs.updatePlayerSettings(defaultSearchSource = "jellyfin") }
                 )
                 CinefinFilterChip(
                     label = "Elementum",
                     selected = session.defaultSearchSource == "elementum",
                     onClick = { repository.prefs.updatePlayerSettings(defaultSearchSource = "elementum") }
+                )
+                CinefinFilterChip(
+                    label = if (s.isEnglish) "Both" else "Ambos",
+                    selected = session.defaultSearchSource == "both",
+                    onClick = { repository.prefs.updatePlayerSettings(defaultSearchSource = "both") }
                 )
             }
         }
@@ -948,6 +964,12 @@ fun SettingsScreen(
                 )
 
                 val availableApk = updateInfo?.takeIf { it.isNewer && !it.apkUrl.isNullOrBlank() }
+                LaunchedEffect(availableApk?.apkUrl) {
+                    if (availableApk != null) {
+                        kotlinx.coroutines.delay(90)
+                        runCatching { updateDownloadFocus.requestFocus() }
+                    }
+                }
                 if (availableApk != null) {
                     CinefinButton(
                         text = if (updateDownloading) {
@@ -959,6 +981,7 @@ fun SettingsScreen(
                         icon = Icons.Rounded.Download,
                         primary = true,
                         enabled = !updateDownloading,
+                        modifier = Modifier.focusRequester(updateDownloadFocus),
                         onClick = {
                             val url = availableApk.apkUrl ?: return@CinefinButton
                             updateDownloading = true

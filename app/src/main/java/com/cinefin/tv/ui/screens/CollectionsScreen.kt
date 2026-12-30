@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -184,7 +185,8 @@ fun CollectionDetailScreen(
     initialTitle: String,
     repository: JellyfinRepository,
     onBack: () -> Unit,
-    onOpenItem: (BaseItemDto) -> Unit
+    onOpenItem: (BaseItemDto) -> Unit,
+    onGoHome: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     var collection by remember { mutableStateOf<BaseItemDto?>(null) }
@@ -259,6 +261,12 @@ fun CollectionDetailScreen(
                     icon = Icons.Rounded.ArrowBack,
                     primary = false,
                     onClick = onBack
+                )
+                CinefinButton(
+                    text = "Inicio",
+                    icon = Icons.Rounded.Home,
+                    primary = false,
+                    onClick = onGoHome
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Schedule
@@ -96,7 +97,8 @@ fun DetailScreen(
     onPlay: (BaseItemDto, Long, AudioMode, String?) -> Unit,
     onOpenItem: (BaseItemDto) -> Unit,
     onOpenCollection: (BaseItemDto) -> Unit,
-    onOpenPerson: (String, String) -> Unit
+    onOpenPerson: (String, String) -> Unit,
+    onGoHome: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -306,6 +308,12 @@ fun DetailScreen(
                         icon = Icons.Rounded.ArrowBack,
                         primary = false,
                         onClick = onBack
+                    )
+                    CinefinButton(
+                        text = if (s.isEnglish) "Home" else "Inicio",
+                        icon = Icons.Rounded.Home,
+                        primary = false,
+                        onClick = onGoHome
                     )
                     if (dto.isEpisode && !dto.seriesId.isNullOrBlank()) {
                         CinefinButton(

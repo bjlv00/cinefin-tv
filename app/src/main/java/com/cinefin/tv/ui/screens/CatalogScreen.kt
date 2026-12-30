@@ -43,6 +43,7 @@ import com.cinefin.tv.data.api.JellyfinRepository
 import com.cinefin.tv.data.model.BaseItemDto
 import com.cinefin.tv.ui.components.CinefinButton
 import com.cinefin.tv.ui.components.CinefinErrorView
+import com.cinefin.tv.ui.components.CinefinFilmReelLoader
 import com.cinefin.tv.ui.components.CinefinFilterChip
 import com.cinefin.tv.ui.components.CinefinLoadingView
 import com.cinefin.tv.ui.components.CinefinPosterCard
@@ -154,7 +155,8 @@ fun CatalogScreen(
     var error by remember { mutableStateOf<String?>(null) }
 
     val hasLocalFilter = selectedCountry != null || selectedDuration != null || selectedOrigLang != null || awardsOnly
-    val pageSize = if (hasLocalFilter) 400 else 60
+    val pageSize = if (hasLocalFilter) 240 else 60
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
 
     fun activeItemTypes(lib: BaseItemDto?): String? = when (lib?.collectionType?.lowercase()) {
         "movies" -> "Movie"
@@ -517,23 +519,52 @@ fun CatalogScreen(
                     }
                 }
             }
-            else -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 148.dp),
-                contentPadding = PaddingValues(horizontal = 42.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                itemsIndexed(displayedItems, key = { _, it -> it.id }) { index, item ->
-                    if (!hasLocalFilter && index >= displayedItems.size - 12 && canLoadMore && !isLoadingMore) {
-                        LaunchedEffect(items.size) { loadMore() }
+            else -> {
+                LaunchedEffect(gridState, canLoadMore, isLoadingMore, items.size) {
+                    androidx.compose.runtime.snapshotFlow {
+                        val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                        val total = gridState.layoutInfo.totalItemsCount
+                        total > 0 && last >= total - 12
+                    }.collect { nearEnd ->
+                        if (nearEnd && canLoadMore && !isLoadingMore && !isLoading) {
+                            loadMore()
+                        }
                     }
-                    CinefinPosterCard(
-                        item = item,
-                        imageUrl = repository.primaryImageUrl(item, maxWidth = 380),
-                        width = 152.dp,
-                        onClick = { onOpenItem(item) }
-                    )
+                }
+                LaunchedEffect(displayedItems.size, items.size, canLoadMore, isLoadingMore, isLoading) {
+                    if (!isLoading && !isLoadingMore && canLoadMore && displayedItems.size < 18 && items.size < 2500) {
+                        loadMore()
+                    }
+                }
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Adaptive(minSize = 148.dp),
+                    contentPadding = PaddingValues(horizontal = 42.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    itemsIndexed(displayedItems, key = { _, it -> it.id }) { index, item ->
+                        if (index >= displayedItems.size - 12 && canLoadMore && !isLoadingMore) {
+                            LaunchedEffect(items.size) { loadMore() }
+                        }
+                        CinefinPosterCard(
+                            item = item,
+                            imageUrl = repository.primaryImageUrl(item, maxWidth = 380),
+                            width = 152.dp,
+                            onClick = { onOpenItem(item) }
+                        )
+                    }
+                    if (isLoadingMore) {
+                        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CinefinFilmReelLoader(size = 28.dp)
+                            }
+                        }
+                    }
                 }
             }
         }

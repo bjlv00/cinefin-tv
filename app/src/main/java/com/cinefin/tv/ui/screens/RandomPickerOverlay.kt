@@ -43,11 +43,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
 import coil.compose.AsyncImage
 import com.cinefin.tv.data.api.JellyfinRepository
 import com.cinefin.tv.data.model.BaseItemDto
@@ -93,8 +98,12 @@ fun RandomPickerOverlay(
     var suggestion by remember { mutableStateOf<BaseItemDto?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var emptyMessage by remember { mutableStateOf<String?>(null) }
+    val firstFocus = remember { FocusRequester() }
 
-    BackHandler { onDismiss() }
+    LaunchedEffect(Unit) {
+        delay(80)
+        runCatching { firstFocus.requestFocus() }
+    }
 
     LaunchedEffect(Unit) {
         val fromApi = repository.getLibraryFilters(includeItemTypes = "Movie")
@@ -143,12 +152,16 @@ fun RandomPickerOverlay(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.88f)),
-        contentAlignment = Alignment.Center
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.88f)),
+            contentAlignment = Alignment.Center
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth(0.86f)
@@ -284,9 +297,11 @@ fun RandomPickerOverlay(
             }
 
             CinefinButton(
-                text = if (suggestion == null) "Elegir película" else "Probar otra",
+                text = if (isLoading) "Buscando película…" else if (suggestion == null) "Elegir película" else "Probar otra",
                 icon = Icons.Rounded.Casino,
                 primary = true,
+                enabled = !isLoading,
+                modifier = Modifier.focusRequester(firstFocus),
                 onClick = { pickMovie(forceRefetch = false) }
             )
 
@@ -426,5 +441,6 @@ fun RandomPickerOverlay(
                 }
             }
         }
+    }
     }
 }
