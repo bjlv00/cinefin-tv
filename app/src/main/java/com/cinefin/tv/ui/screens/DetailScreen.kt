@@ -110,6 +110,7 @@ fun DetailScreen(
     var showSyncPlay by remember { mutableStateOf(false) }
     val playEsFocus = remember { FocusRequester() }
     val playSubsFocus = remember { FocusRequester() }
+    val backBtnFocus = remember { FocusRequester() }
     var initialFocusDone by remember(itemId) { mutableStateOf(false) }
     var collections by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
     var moreByDirector by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
@@ -234,17 +235,21 @@ fun DetailScreen(
 
     LaunchedEffect(itemId) { load() }
 
-    // Smart initial focus: Movie -> Play in Spanish; non-Spanish Series -> Play with Subtitles
-    LaunchedEffect(item?.id, allEpisodes.size) {
+    // Smart initial focus: Movie -> Play in Spanish; non-Spanish Series -> Play with Subtitles; 0-episode fallback -> Back
+    LaunchedEffect(item?.id, allEpisodes.size, isLoadingSeries) {
         val dtoNow = item ?: return@LaunchedEffect
         if (initialFocusDone) return@LaunchedEffect
-        if (dtoNow.isSeries && allEpisodes.isEmpty()) return@LaunchedEffect
+        if (dtoNow.isSeries && allEpisodes.isEmpty() && isLoadingSeries) return@LaunchedEffect
         val isSpanish = dtoNow.productionLocations.any {
             val l = it.lowercase()
             l.contains("spain") || l.contains("españa") || l.contains("mexico") ||
                 l.contains("méxico") || l.contains("argentina")
         }
-        val target = if (dtoNow.isSeries && !isSpanish) playSubsFocus else playEsFocus
+        val target = when {
+            dtoNow.isSeries && allEpisodes.isEmpty() -> backBtnFocus
+            dtoNow.isSeries && !isSpanish -> playSubsFocus
+            else -> playEsFocus
+        }
         kotlinx.coroutines.delay(90)
         runCatching { target.requestFocus() }
         initialFocusDone = true
@@ -307,6 +312,7 @@ fun DetailScreen(
                         text = s.back,
                         icon = Icons.Rounded.ArrowBack,
                         primary = false,
+                        modifier = Modifier.focusRequester(backBtnFocus),
                         onClick = onBack
                     )
                     CinefinButton(

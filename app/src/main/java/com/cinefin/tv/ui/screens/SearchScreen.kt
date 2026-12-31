@@ -80,13 +80,22 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 
-private object SearchScreenCache {
+internal object SearchScreenCache {
     var query: String = ""
     var source: String? = null
     var lastExecutedKey: String = ""
     var results: SearchResults = SearchResults()
     var elMovies: List<ElementumMediaItem> = emptyList()
     var elShows: List<ElementumMediaItem> = emptyList()
+
+    fun clear() {
+        query = ""
+        source = null
+        lastExecutedKey = ""
+        results = SearchResults()
+        elMovies = emptyList()
+        elShows = emptyList()
+    }
 }
 
 @Composable
@@ -254,7 +263,7 @@ fun SearchScreen(
                 )
                 if (query.isNotEmpty()) {
                     CinefinButton(
-                        text = "Borrar",
+                        text = if (s.isEnglish) "Clear" else "Borrar",
                         icon = Icons.Rounded.Close,
                         primary = false,
                         onClick = { query = "" }
@@ -367,8 +376,8 @@ fun SearchScreen(
                     item(key = "featured_directors") {
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             CinefinSectionHeader(
-                                title = "Directores en tu videoteca",
-                                eyebrow = "EXPLORAR POR AUTOR",
+                                title = if (s.isEnglish) "Directors in your library" else "Directores en tu videoteca",
+                                eyebrow = if (s.isEnglish) "BROWSE BY AUTHOR" else "EXPLORAR POR AUTOR",
                                 modifier = Modifier.padding(horizontal = 42.dp)
                             )
                             LazyRow(
@@ -400,7 +409,7 @@ fun SearchScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Sin resultados para «${query.trim()}»",
+                            text = if (s.isEnglish) "No results for «${query.trim()}»" else "Sin resultados para «${query.trim()}»",
                             style = MaterialTheme.typography.bodyLarge,
                             color = CinefinColors.TextMuted
                         )

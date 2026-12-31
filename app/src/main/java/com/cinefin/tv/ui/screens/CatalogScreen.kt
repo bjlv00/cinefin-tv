@@ -52,7 +52,7 @@ import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.theme.CinefinColors
 import kotlinx.coroutines.launch
 
-private enum class CatalogSort(val label: String, val sortBy: String, val sortOrder: String) {
+internal enum class CatalogSort(val label: String, val sortBy: String, val sortOrder: String) {
     RECENT("Recientes", "DateCreated,SortName", "Descending"),
     RATING("Valoración", "CommunityRating,SortName", "Descending"),
     YEAR_DESC("Año ↓", "ProductionYear,SortName", "Descending"),
@@ -75,7 +75,7 @@ private val DECADES = listOf(
     "Clásico (<30)" to (1895..1929)
 )
 
-private enum class DurationFilter(val label: String, val matches: (Int?) -> Boolean) {
+internal enum class DurationFilter(val label: String, val matches: (Int?) -> Boolean) {
     NINETY("Tengo 90 min", { mins -> mins != null && mins <= 90 }),
     MEDIUM("90–120 min", { mins -> mins != null && mins in 91..120 }),
     LONG("> 120 min", { mins -> mins != null && mins > 120 })
@@ -121,7 +121,7 @@ private fun hasAwardTv(dto: BaseItemDto): Boolean {
     return hay.isNotBlank() && AWARD_REGEX.containsMatchIn(hay)
 }
 
-private object CatalogScreenCache {
+internal object CatalogScreenCache {
     var filterKey: String = ""
     var items: List<BaseItemDto> = emptyList()
     var canLoadMore: Boolean = true
@@ -136,6 +136,23 @@ private object CatalogScreenCache {
     var selectedSort: CatalogSort = CatalogSort.RECENT
     var onlyFavorites: Boolean = false
     var showFilters: Boolean = false
+
+    fun clear() {
+        filterKey = ""
+        items = emptyList()
+        canLoadMore = true
+        selectedLibrary = null
+        selectedGenre = null
+        selectedDecade = null
+        selectedCountry = null
+        selectedOrigLang = null
+        awardsOnly = false
+        timelineMode = false
+        selectedDuration = null
+        selectedSort = CatalogSort.RECENT
+        onlyFavorites = false
+        showFilters = false
+    }
 }
 
 @Composable

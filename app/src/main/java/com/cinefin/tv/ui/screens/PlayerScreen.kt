@@ -56,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -1076,6 +1077,18 @@ fun PlayerScreen(
                                     onOpenSeries(effectiveSeriesId)
                                 }
                             }
+                        )
+                    }
+                    val activeSyncGroup by SyncPlayState.activeGroup.collectAsState()
+                    activeSyncGroup?.let { (_, groupName) ->
+                        Text(
+                            text = "👥 $groupName",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = CinefinColors.AccentFocus,
+                            modifier = Modifier
+                                .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
+                                .border(0.75.dp, CinefinColors.Accent.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                     val methodLabel = if (plan?.playMethod == "Transcode") "HLS TRANSCODE" else "DIRECT PLAY"

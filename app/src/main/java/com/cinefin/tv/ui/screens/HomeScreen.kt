@@ -158,11 +158,21 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         items(data.watchlistItems, key = { "wl_${it.id}" }) { movie ->
-                            CinefinPosterCard(
-                                item = movie,
-                                imageUrl = repository.primaryImageUrl(movie, maxWidth = 380),
-                                onClick = { onOpenItem(movie) }
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                CinefinPosterCard(
+                                    item = movie,
+                                    imageUrl = repository.primaryImageUrl(movie, maxWidth = 380),
+                                    onClick = { onOpenItem(movie) }
+                                )
+                                CinefinFilterChip(
+                                    label = if (s.isEnglish) "× Remove" else "× Quitar",
+                                    selected = false,
+                                    onClick = {
+                                        repository.prefs.toggleWatchlist(movie.id)
+                                        feed = data.copy(watchlistItems = data.watchlistItems.filterNot { it.id == movie.id })
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -308,6 +318,13 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         items(data.resumeItems, key = { it.id }) { item ->
+                            var confirmRemove by remember(item.id) { mutableStateOf(false) }
+                            LaunchedEffect(confirmRemove) {
+                                if (confirmRemove) {
+                                    delay(4000)
+                                    confirmRemove = false
+                                }
+                            }
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 CinefinLandscapeCard(
                                     item = item,
@@ -316,12 +333,20 @@ fun HomeScreen(
                                     onClick = { onPlayItem(item) }
                                 )
                                 CinefinFilterChip(
-                                    label = if (s.isEnglish) "× Remove" else "× Quitar",
-                                    selected = false,
+                                    label = when {
+                                        confirmRemove -> if (s.isEnglish) "Confirm remove" else "Confirmar quitar"
+                                        s.isEnglish -> "× Remove"
+                                        else -> "× Quitar"
+                                    },
+                                    selected = confirmRemove,
                                     onClick = {
-                                        scope.launch {
-                                            repository.removeFromResume(item.id)
-                                            feed = data.copy(resumeItems = data.resumeItems.filterNot { it.id == item.id })
+                                        if (!confirmRemove) {
+                                            confirmRemove = true
+                                        } else {
+                                            scope.launch {
+                                                repository.removeFromResume(item.id)
+                                                feed = data.copy(resumeItems = data.resumeItems.filterNot { it.id == item.id })
+                                            }
                                         }
                                     }
                                 )

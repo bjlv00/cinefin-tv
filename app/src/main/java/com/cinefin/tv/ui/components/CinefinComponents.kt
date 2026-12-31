@@ -125,6 +125,11 @@ object FocusMemory {
         }
         return false
     }
+
+    fun clear() {
+        lastFocused.clear()
+        pendingScreen.value = null
+    }
 }
 
 fun Modifier.dpadTextFieldNav(

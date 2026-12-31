@@ -115,6 +115,20 @@ private fun CinefinRoot(
     var showRandomPicker by remember { mutableStateOf(false) }
     var pendingRemoteQuery by remember { mutableStateOf("") }
 
+    // Clear in-memory caches & SyncPlay connection whenever active account/server changes
+    val accountKey = "${session.serverUrl}|${session.userId}"
+    val prevAccountKey = remember { mutableStateOf(accountKey) }
+    LaunchedEffect(accountKey) {
+        if (prevAccountKey.value != accountKey) {
+            prevAccountKey.value = accountKey
+            com.cinefin.tv.ui.screens.CatalogScreenCache.clear()
+            com.cinefin.tv.ui.screens.SearchScreenCache.clear()
+            com.cinefin.tv.ui.components.FocusMemory.clear()
+            com.cinefin.tv.ui.screens.SyncPlayState.activeGroup.value = null
+            com.cinefin.tv.ui.screens.SyncPlayState.disconnectSocket()
+        }
+    }
+
     CompositionLocalProvider(LocalStrings provides stringsFor(session.appLanguage)) {
 
     // Tiny embedded HTTP server for QR mobile remote search
