@@ -1025,6 +1025,7 @@ fun DetailScreen(
                                     name = person.name,
                                     role = person.role,
                                     imageUrl = repository.personImageUrl(person.id, person.primaryImageTag),
+                                    personId = person.id,
                                     onClick = { onOpenPerson(person.id, person.name) }
                                 )
                             }

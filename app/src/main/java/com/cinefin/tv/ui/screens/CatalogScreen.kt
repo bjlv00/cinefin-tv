@@ -121,6 +121,23 @@ private fun hasAwardTv(dto: BaseItemDto): Boolean {
     return hay.isNotBlank() && AWARD_REGEX.containsMatchIn(hay)
 }
 
+private object CatalogScreenCache {
+    var filterKey: String = ""
+    var items: List<BaseItemDto> = emptyList()
+    var canLoadMore: Boolean = true
+    var selectedLibrary: BaseItemDto? = null
+    var selectedGenre: String? = null
+    var selectedDecade: Pair<String, IntRange>? = null
+    var selectedCountry: String? = null
+    var selectedOrigLang: String? = null
+    var awardsOnly: Boolean = false
+    var timelineMode: Boolean = false
+    var selectedDuration: DurationFilter? = null
+    var selectedSort: CatalogSort = CatalogSort.RECENT
+    var onlyFavorites: Boolean = false
+    var showFilters: Boolean = false
+}
+
 @Composable
 fun CatalogScreen(
     repository: JellyfinRepository,
@@ -132,26 +149,26 @@ fun CatalogScreen(
     val s = LocalStrings.current
 
     var libraries by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
-    var selectedLibrary by remember { mutableStateOf<BaseItemDto?>(null) }
+    var selectedLibrary by remember { mutableStateOf(CatalogScreenCache.selectedLibrary) }
 
     var genres by remember { mutableStateOf<List<String>>(emptyList()) }
     var directors by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
 
-    var selectedGenre by remember { mutableStateOf<String?>(null) }
-    var selectedDecade by remember { mutableStateOf<Pair<String, IntRange>?>(null) }
-    var selectedCountry by remember { mutableStateOf<String?>(null) }
-    var selectedOrigLang by remember { mutableStateOf<String?>(null) }
-    var awardsOnly by remember { mutableStateOf(false) }
-    var timelineMode by remember { mutableStateOf(false) }
-    var selectedDuration by remember { mutableStateOf<DurationFilter?>(null) }
-    var selectedSort by remember { mutableStateOf(CatalogSort.RECENT) }
-    var onlyFavorites by remember { mutableStateOf(false) }
-    var showFilters by remember { mutableStateOf(false) }
+    var selectedGenre by remember { mutableStateOf(CatalogScreenCache.selectedGenre) }
+    var selectedDecade by remember { mutableStateOf(CatalogScreenCache.selectedDecade) }
+    var selectedCountry by remember { mutableStateOf(CatalogScreenCache.selectedCountry) }
+    var selectedOrigLang by remember { mutableStateOf(CatalogScreenCache.selectedOrigLang) }
+    var awardsOnly by remember { mutableStateOf(CatalogScreenCache.awardsOnly) }
+    var timelineMode by remember { mutableStateOf(CatalogScreenCache.timelineMode) }
+    var selectedDuration by remember { mutableStateOf(CatalogScreenCache.selectedDuration) }
+    var selectedSort by remember { mutableStateOf(CatalogScreenCache.selectedSort) }
+    var onlyFavorites by remember { mutableStateOf(CatalogScreenCache.onlyFavorites) }
+    var showFilters by remember { mutableStateOf(CatalogScreenCache.showFilters) }
 
-    var items by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
+    var items by remember { mutableStateOf(CatalogScreenCache.items) }
+    var isLoading by remember { mutableStateOf(CatalogScreenCache.items.isEmpty()) }
     var isLoadingMore by remember { mutableStateOf(false) }
-    var canLoadMore by remember { mutableStateOf(true) }
+    var canLoadMore by remember { mutableStateOf(CatalogScreenCache.canLoadMore) }
     var error by remember { mutableStateOf<String?>(null) }
 
     val hasLocalFilter = selectedCountry != null || selectedDuration != null || selectedOrigLang != null || awardsOnly
@@ -228,8 +245,32 @@ fun CatalogScreen(
         genres = filters?.genres?.sorted() ?: emptyList()
     }
 
-    LaunchedEffect(selectedLibrary, selectedGenre, selectedDecade, selectedCountry, selectedOrigLang, awardsOnly, selectedDuration, selectedSort, onlyFavorites) {
-        loadFirstPage()
+    LaunchedEffect(selectedLibrary, selectedGenre, selectedDecade, selectedCountry, selectedOrigLang, awardsOnly, selectedDuration, selectedSort, onlyFavorites, timelineMode, showFilters) {
+        CatalogScreenCache.selectedLibrary = selectedLibrary
+        CatalogScreenCache.selectedGenre = selectedGenre
+        CatalogScreenCache.selectedDecade = selectedDecade
+        CatalogScreenCache.selectedCountry = selectedCountry
+        CatalogScreenCache.selectedOrigLang = selectedOrigLang
+        CatalogScreenCache.awardsOnly = awardsOnly
+        CatalogScreenCache.selectedDuration = selectedDuration
+        CatalogScreenCache.selectedSort = selectedSort
+        CatalogScreenCache.onlyFavorites = onlyFavorites
+        CatalogScreenCache.timelineMode = timelineMode
+        CatalogScreenCache.showFilters = showFilters
+        val key = "${selectedLibrary?.id}|$selectedGenre|${selectedDecade?.first}|$selectedCountry|$selectedOrigLang|$awardsOnly|$selectedDuration|$selectedSort|$onlyFavorites"
+        if (key == CatalogScreenCache.filterKey && CatalogScreenCache.items.isNotEmpty()) {
+            items = CatalogScreenCache.items
+            canLoadMore = CatalogScreenCache.canLoadMore
+            isLoading = false
+        } else {
+            CatalogScreenCache.filterKey = key
+            loadFirstPage()
+        }
+    }
+
+    LaunchedEffect(items, canLoadMore) {
+        CatalogScreenCache.items = items
+        CatalogScreenCache.canLoadMore = canLoadMore
     }
 
     val displayedItems = remember(items, selectedCountry, selectedOrigLang, awardsOnly, selectedDuration) {

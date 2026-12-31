@@ -69,12 +69,25 @@ import com.cinefin.tv.ui.components.CinefinFilterChip
 import com.cinefin.tv.ui.components.CinefinPersonCard
 import com.cinefin.tv.ui.components.CinefinPosterCard
 import com.cinefin.tv.ui.components.CinefinSectionHeader
+import com.cinefin.tv.ui.components.FocusMemory
+import com.cinefin.tv.ui.components.LocalFocusScreenKey
 import com.cinefin.tv.ui.components.dpadTextFieldNav
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.theme.CinefinColors
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+
+private object SearchScreenCache {
+    var query: String = ""
+    var source: String? = null
+    var lastExecutedKey: String = ""
+    var results: SearchResults = SearchResults()
+    var elMovies: List<ElementumMediaItem> = emptyList()
+    var elShows: List<ElementumMediaItem> = emptyList()
+}
 
 @Composable
 fun SearchScreen(
@@ -93,17 +106,18 @@ fun SearchScreen(
         mutableStateOf(
             when {
                 !hasElementum -> "jellyfin"
+                SearchScreenCache.source != null -> SearchScreenCache.source!!
                 session.defaultSearchSource == "elementum" -> "elementum"
                 session.defaultSearchSource == "both" -> "both"
                 else -> "jellyfin"
             }
         )
     }
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(SearchScreenCache.query) }
     val s = LocalStrings.current
-    var results by remember { mutableStateOf(SearchResults()) }
-    var elMovies by remember { mutableStateOf<List<ElementumMediaItem>>(emptyList()) }
-    var elShows by remember { mutableStateOf<List<ElementumMediaItem>>(emptyList()) }
+    var results by remember { mutableStateOf(SearchScreenCache.results) }
+    var elMovies by remember { mutableStateOf(SearchScreenCache.elMovies) }
+    var elShows by remember { mutableStateOf(SearchScreenCache.elShows) }
     var featuredDirectors by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
@@ -129,10 +143,24 @@ fun SearchScreen(
 
     LaunchedEffect(query, searchSource) {
         val term = query.trim()
+        SearchScreenCache.query = query
+        SearchScreenCache.source = searchSource
         if (term.length < 2) {
             results = SearchResults()
             elMovies = emptyList()
             elShows = emptyList()
+            SearchScreenCache.lastExecutedKey = ""
+            SearchScreenCache.results = results
+            SearchScreenCache.elMovies = emptyList()
+            SearchScreenCache.elShows = emptyList()
+            isSearching = false
+            return@LaunchedEffect
+        }
+        val execKey = "$searchSource|$term"
+        if (execKey == SearchScreenCache.lastExecutedKey) {
+            results = SearchScreenCache.results
+            elMovies = SearchScreenCache.elMovies
+            elShows = SearchScreenCache.elShows
             isSearching = false
             return@LaunchedEffect
         }
@@ -168,6 +196,10 @@ fun SearchScreen(
                 repository.searchAll(term).onSuccess { results = it }
             }
         }
+        SearchScreenCache.lastExecutedKey = execKey
+        SearchScreenCache.results = results
+        SearchScreenCache.elMovies = elMovies
+        SearchScreenCache.elShows = elShows
         isSearching = false
     }
 
@@ -351,6 +383,7 @@ fun SearchScreen(
                                             dir.id,
                                             dir.imageTags["Primary"]
                                         ),
+                                        personId = dir.id,
                                         onClick = { onOpenPerson(dir.id, dir.name) }
                                     )
                                 }
@@ -446,6 +479,7 @@ fun SearchScreen(
                                             person.id,
                                             person.imageTags["Primary"]
                                         ),
+                                        personId = person.id,
                                         onClick = { onOpenPerson(person.id, person.name) }
                                     )
                                 }
@@ -551,13 +585,30 @@ private fun SearchElementumCard(
     item: ElementumMediaItem,
     onClick: () -> Unit
 ) {
+    val screenKey = LocalFocusScreenKey.current
+    val itemKey = "el_${item.type}_${item.tmdbId}"
+    val cardFocus = remember(screenKey, itemKey) { FocusRequester() }
+    val restoreTick = FocusMemory.restoreToken.intValue
+    LaunchedEffect(restoreTick, screenKey, itemKey) {
+        if (FocusMemory.consumeIfMatched(screenKey, itemKey)) {
+            delay(60)
+            runCatching { cardFocus.requestFocus() }
+        }
+    }
     var focused by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .width(148.dp)
-            .onFocusChanged { focused = it.isFocused }
+            .focusRequester(cardFocus)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) FocusMemory.rememberFocused(screenKey, itemKey)
+            }
             .focusable()
-            .clickable(onClick = onClick),
+            .clickable(onClick = {
+                FocusMemory.rememberFocused(screenKey, itemKey)
+                onClick()
+            }),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Box(

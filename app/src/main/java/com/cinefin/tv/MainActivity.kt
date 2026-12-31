@@ -288,7 +288,12 @@ private fun CinefinRoot(
         return@CompositionLocalProvider
     }
 
-    BackHandler(enabled = !showScreensaver && !showRandomPicker && navigator.backStack.size > 1 && current !is AppDestination.Player) {
+    BackHandler(
+        enabled = !showScreensaver && !showRandomPicker &&
+            navigator.backStack.size > 1 &&
+            current !is AppDestination.Player &&
+            current !is AppDestination.ElementumPlayer
+    ) {
         navigator.pop()
     }
 
@@ -353,9 +358,12 @@ private fun CinefinRoot(
             item.directors.firstOrNull()?.name?.let { add(it) }
         }.joinToString(" · ").ifBlank { null }
 
-        // Ensure pressing Back during playback always returns to the title's detail page
+        // Ensure pressing Back during playback returns to the title's detail page,
+        // or keeps the parent Series detail page when playing an episode from it.
         val curDest = navigator.current
-        if (curDest !is AppDestination.Detail || curDest.itemId != item.id) {
+        val onParentSeries = item.isEpisode && !item.seriesId.isNullOrBlank() &&
+            curDest is AppDestination.Detail && curDest.itemId == item.seriesId
+        if (!onParentSeries && (curDest !is AppDestination.Detail || curDest.itemId != item.id)) {
             navigator.navigate(AppDestination.Detail(item.id))
         }
 
@@ -436,13 +444,27 @@ private fun CinefinRoot(
                 }
                 val lastKey = remember { mutableStateOf(screenKey) }
                 LaunchedEffect(screenKey) {
-                    if (lastKey.value != screenKey &&
-                        (lastKey.value.startsWith("detail_") ||
-                            lastKey.value.startsWith("col_") ||
-                            lastKey.value.startsWith("person_") ||
-                            lastKey.value.startsWith("player_") ||
-                            lastKey.value == "year_summary")
-                    ) {
+                    val prev = lastKey.value
+                    val isSubpageExit = prev.startsWith("detail_") ||
+                        prev.startsWith("col_") ||
+                        prev.startsWith("person_") ||
+                        prev.startsWith("player_") ||
+                        prev.startsWith("elplayer_") ||
+                        prev == "year_summary"
+                    if (prev != screenKey && isSubpageExit) {
+                        val stillInStack = navigator.backStack.any { dest ->
+                            val k = when (dest) {
+                                is AppDestination.Main -> "tab_${dest.tab.name}"
+                                is AppDestination.Detail -> "detail_${dest.itemId}"
+                                is AppDestination.CollectionDetail -> "col_${dest.collectionId}"
+                                is AppDestination.PersonDetail -> "person_${dest.personId}"
+                                AppDestination.YearSummary -> "year_summary"
+                                is AppDestination.Player -> "player_${dest.itemId}"
+                                is AppDestination.ElementumPlayer -> "elplayer_${dest.tmdbId}"
+                            }
+                            k == prev
+                        }
+                        if (!stillInStack) saveableHolder.removeState(prev)
                         com.cinefin.tv.ui.components.FocusMemory.requestRestore(screenKey)
                     }
                     lastKey.value = screenKey

@@ -1124,10 +1124,11 @@ fun CinefinPersonCard(
     role: String?,
     imageUrl: String?,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    personId: String? = null
 ) {
     val screenKey = LocalFocusScreenKey.current
-    val itemKey = "person_$name"
+    val itemKey = "person_${personId?.takeIf { it.isNotBlank() } ?: name}"
     val cardFocus = remember(screenKey, itemKey) { FocusRequester() }
     val restoreTick = FocusMemory.restoreToken.intValue
     LaunchedEffect(restoreTick, screenKey, itemKey) {

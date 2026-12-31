@@ -579,9 +579,40 @@ fun PlayerScreen(
 
     BackHandler { handleBackAction() }
 
-    // Listen to ExoPlayer events
+    // Listen to ExoPlayer events + SyncPlay bidirectional sync
     DisposableEffect(exoPlayer) {
+        var applyingRemoteSync = false
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        if (SyncPlayState.activeGroup.value != null) {
+            val ses = repository.session
+            SyncPlayState.connectSocket(ses.serverUrl, ses.accessToken, ses.deviceId)
+        }
+        SyncPlayState.remoteCommandHandler = { cmd, ticks ->
+            mainHandler.post {
+                applyingRemoteSync = true
+                when (cmd) {
+                    "Pause" -> exoPlayer.pause()
+                    "Unpause", "Play" -> exoPlayer.play()
+                    "Seek" -> if (ticks != null) exoPlayer.seekTo(ticks / 10_000L)
+                    "Stop" -> reportStopAndExit()
+                }
+                mainHandler.postDelayed({ applyingRemoteSync = false }, 250L)
+            }
+        }
         val listener = object : Player.Listener {
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK &&
+                    !applyingRemoteSync &&
+                    SyncPlayState.activeGroup.value != null
+                ) {
+                    val ticks = newPosition.positionMs.coerceAtLeast(0L) * 10_000L
+                    scope.launch { repository.syncPlaySeek(ticks) }
+                }
+            }
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
@@ -605,6 +636,11 @@ fun PlayerScreen(
 
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+                if (!applyingRemoteSync && SyncPlayState.activeGroup.value != null) {
+                    scope.launch {
+                        if (playing) repository.syncPlayUnpause() else repository.syncPlayPause()
+                    }
+                }
                 plan?.let { p ->
                     val posTicks = exoPlayer.currentPosition.coerceAtLeast(0L) * 10_000L
                     scope.launch {
@@ -636,6 +672,7 @@ fun PlayerScreen(
         }
         exoPlayer.addListener(listener)
         onDispose {
+            SyncPlayState.remoteCommandHandler = null
             exoPlayer.removeListener(listener)
             exoPlayer.release()
         }

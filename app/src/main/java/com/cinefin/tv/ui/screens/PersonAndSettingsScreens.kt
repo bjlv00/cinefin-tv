@@ -362,6 +362,7 @@ fun PersonDetailScreen(
                             name = dName,
                             role = meta.second.ifBlank { "Director" },
                             imageUrl = repository.personImageUrl(dId, meta.first),
+                            personId = dId,
                             onClick = { onOpenPerson(dId, dName) }
                         )
                     }
