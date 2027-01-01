@@ -51,6 +51,7 @@ data class SessionState(
     val screensaverMinutes: Int = 5,
     val showRatingsOnCards: Boolean = true,
     val dynamicAccent: Boolean = false,
+    val uiFontScale: Float = 1.0f,
     val autoRefreshRate: Boolean = false,
     val appLanguage: String = "es", // es, en
     // Optional standalone Elementum server (generic BYO-server integration, off by default)
@@ -175,6 +176,7 @@ class SessionPreferences(context: Context) {
             screensaverMinutes = prefs.getInt(KEY_SCREENSAVER_MINUTES, 5),
             showRatingsOnCards = prefs.getBoolean(KEY_SHOW_RATINGS_CARDS, true),
             dynamicAccent = prefs.getBoolean(KEY_DYNAMIC_ACCENT, false),
+            uiFontScale = prefs.getFloat(KEY_UI_FONT_SCALE, 1.0f),
             autoRefreshRate = prefs.getBoolean(KEY_AUTO_REFRESH_RATE, false),
             appLanguage = prefs.getString(KEY_APP_LANGUAGE, "es") ?: "es",
             elementumEnabled = prefs.getBoolean(KEY_ELEMENTUM_ENABLED, false),
@@ -258,6 +260,7 @@ class SessionPreferences(context: Context) {
         screensaverMinutes: Int = current.screensaverMinutes,
         showRatingsOnCards: Boolean = current.showRatingsOnCards,
         dynamicAccent: Boolean = current.dynamicAccent,
+        uiFontScale: Float = current.uiFontScale,
         autoRefreshRate: Boolean = current.autoRefreshRate,
         appLanguage: String = current.appLanguage
     ) {
@@ -283,6 +286,7 @@ class SessionPreferences(context: Context) {
             .putInt(KEY_SCREENSAVER_MINUTES, screensaverMinutes)
             .putBoolean(KEY_SHOW_RATINGS_CARDS, showRatingsOnCards)
             .putBoolean(KEY_DYNAMIC_ACCENT, dynamicAccent)
+            .putFloat(KEY_UI_FONT_SCALE, uiFontScale)
             .putBoolean(KEY_AUTO_REFRESH_RATE, autoRefreshRate)
             .putString(KEY_APP_LANGUAGE, appLanguage)
             .apply()
@@ -599,6 +603,7 @@ class SessionPreferences(context: Context) {
         private const val KEY_SCREENSAVER_MINUTES = "screensaver_minutes"
         private const val KEY_SHOW_RATINGS_CARDS = "show_ratings_cards"
         private const val KEY_DYNAMIC_ACCENT = "dynamic_accent"
+        private const val KEY_UI_FONT_SCALE = "ui_font_scale"
         private const val KEY_AUTO_REFRESH_RATE = "auto_refresh_rate"
         private const val KEY_APP_LANGUAGE = "app_language"
         private const val KEY_ELEMENTUM_ENABLED = "elementum_enabled"

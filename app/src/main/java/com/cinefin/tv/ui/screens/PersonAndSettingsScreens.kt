@@ -829,6 +829,21 @@ fun SettingsScreen(
                     onClick = { repository.prefs.updatePlayerSettings(dynamicAccent = true) }
                 )
             }
+
+            SettingRow(if (s.isEnglish) "Interface font size" else "Tamaño de letra de la interfaz") {
+                listOf(
+                    0.9f to if (s.isEnglish) "Small" else "Pequeño",
+                    1.0f to "Normal",
+                    1.15f to if (s.isEnglish) "Large" else "Grande",
+                    1.3f to if (s.isEnglish) "Extra large" else "Muy grande"
+                ).forEach { (sc, lbl) ->
+                    CinefinFilterChip(
+                        label = lbl,
+                        selected = kotlin.math.abs(session.uiFontScale - sc) < 0.02f,
+                        onClick = { repository.prefs.updatePlayerSettings(uiFontScale = sc) }
+                    )
+                }
+            }
         }
 
         // 5. Screensaver & Maintenance

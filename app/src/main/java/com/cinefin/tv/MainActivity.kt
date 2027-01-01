@@ -129,7 +129,17 @@ private fun CinefinRoot(
         }
     }
 
-    CompositionLocalProvider(LocalStrings provides stringsFor(session.appLanguage)) {
+    val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+    val scaledDensity = androidx.compose.runtime.remember(baseDensity, session.uiFontScale) {
+        androidx.compose.ui.unit.Density(
+            density = baseDensity.density,
+            fontScale = baseDensity.fontScale * session.uiFontScale.coerceIn(0.85f, 1.4f)
+        )
+    }
+    CompositionLocalProvider(
+        LocalStrings provides stringsFor(session.appLanguage),
+        androidx.compose.ui.platform.LocalDensity provides scaledDensity
+    ) {
 
     // Tiny embedded HTTP server for QR mobile remote search
     val remoteServer = remember {
@@ -195,10 +205,15 @@ private fun CinefinRoot(
     val current = navigator.current
     val showRail = current is AppDestination.Main
 
-    // Automatic inactivity screensaver (paused during playback)
+    // Automatic inactivity screensaver (paused during any playback & reset on exit)
+    val isInPlayer = current is AppDestination.Player || current is AppDestination.ElementumPlayer
+    LaunchedEffect(current) {
+        onUserActivity()
+        if (isInPlayer && showScreensaver) showScreensaver = false
+    }
     LaunchedEffect(lastInteractionMs, session.screensaverMinutes, current, showScreensaver, showRandomPicker) {
         val mins = session.screensaverMinutes
-        if (mins <= 0 || current is AppDestination.Player || showScreensaver || showRandomPicker) return@LaunchedEffect
+        if (mins <= 0 || isInPlayer || showScreensaver || showRandomPicker) return@LaunchedEffect
         val timeoutMs = mins * 60_000L
         while (true) {
             val idle = SystemClock.elapsedRealtime() - lastInteractionMs
@@ -533,6 +548,10 @@ private fun CinefinRoot(
                             repository = repository,
                             onOpenItem = ::openItem,
                             onOpenYearSummary = { navigator.navigate(AppDestination.YearSummary) }
+                        )
+                        TopTab.FAVORITES -> com.cinefin.tv.ui.screens.FavoritesScreen(
+                            repository = repository,
+                            onOpenItem = ::openItem
                         )
                         TopTab.ELEMENTUM -> ElementumScreen(
                             config = elementumConfig,

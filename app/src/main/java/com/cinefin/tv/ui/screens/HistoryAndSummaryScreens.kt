@@ -51,6 +51,69 @@ import com.cinefin.tv.ui.theme.CinefinColors
 import kotlinx.coroutines.launch
 
 @Composable
+fun FavoritesScreen(
+    repository: JellyfinRepository,
+    onOpenItem: (BaseItemDto) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val s = LocalStrings.current
+    var items by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun load() {
+        isLoading = true
+        error = null
+        scope.launch {
+            repository.getFavorites(limit = 200)
+                .onSuccess { items = it }
+                .onFailure { error = it.message ?: if (s.isEnglish) "Could not load favorites" else "No se pudieron cargar tus favoritos" }
+            isLoading = false
+        }
+    }
+
+    LaunchedEffect(Unit) { load() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CinefinColors.Background)
+            .padding(top = 28.dp)
+    ) {
+        CinefinSectionHeader(
+            title = if (s.isEnglish) "Favorites" else "Favoritos",
+            eyebrow = if (s.isEnglish) "${items.size} TITLES" else "${items.size} TÍTULOS",
+            modifier = Modifier.padding(horizontal = 42.dp)
+        )
+        Spacer(Modifier.height(18.dp))
+        when {
+            isLoading -> CinefinLoadingView(if (s.isEnglish) "Loading favorites…" else "Cargando favoritos…")
+            error != null -> CinefinErrorView(error ?: "Error", onRetry = { load() })
+            items.isEmpty() -> Text(
+                text = if (s.isEnglish) "You have no favorite titles yet." else "Aún no tienes títulos marcados como favoritos.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = CinefinColors.TextSecondary,
+                modifier = Modifier.padding(horizontal = 42.dp, vertical = 24.dp)
+            )
+            else -> LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 152.dp),
+                contentPadding = PaddingValues(horizontal = 42.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp)
+            ) {
+                items(items, key = { it.id }) { dto ->
+                    CinefinPosterCard(
+                        item = dto,
+                        imageUrl = repository.primaryImageUrl(dto, maxWidth = 380),
+                        onClick = { onOpenItem(dto) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun HistoryScreen(
     repository: JellyfinRepository,
     onOpenItem: (BaseItemDto) -> Unit,

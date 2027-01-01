@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -258,6 +259,7 @@ fun CinefinSidebarRail(
             add(Triple(TopTab.HOME, s.navHome, Icons.Rounded.Home))
             add(Triple(TopTab.COLLECTIONS, s.navCollections, Icons.Rounded.CollectionsBookmark))
             add(Triple(TopTab.CATALOG, s.navCatalog, Icons.Rounded.Movie))
+            add(Triple(TopTab.FAVORITES, if (s.isEnglish) "Favorites" else "Favoritos", Icons.Rounded.Favorite))
             add(Triple(TopTab.SEARCH, s.navSearch, Icons.Rounded.Search))
             add(Triple(TopTab.HISTORY, s.navHistory, Icons.Rounded.History))
             if (showElementum) {

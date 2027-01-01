@@ -112,7 +112,6 @@ fun DetailScreen(
     val playSubsFocus = remember { FocusRequester() }
     val backBtnFocus = remember { FocusRequester() }
     var initialFocusDone by remember(itemId) { mutableStateOf(false) }
-    var collections by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
     var moreByDirector by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
     var directorForRow by remember { mutableStateOf<Pair<String, String>?>(null) }
     var filmAffinityRating by remember { mutableStateOf<String?>(null) }
@@ -208,14 +207,15 @@ fun DetailScreen(
                     }
 
                     // Fetch secondary strips in parallel without blocking header/episodes
+                    val dirIds = dto.directors.mapNotNull { it.id.takeIf { id -> id.isNotBlank() } }.toSet()
                     scope.launch {
                         similar = repository.getSimilarItems(itemId).getOrDefault(emptyList())
+                            .filterNot { sim ->
+                                dirIds.isNotEmpty() && sim.directors.any { it.id in dirIds }
+                            }
                     }
                     scope.launch {
                         specialFeatures = repository.getSpecialFeatures(itemId).getOrDefault(emptyList())
-                    }
-                    scope.launch {
-                        collections = repository.getCollectionsForItem(itemId).getOrDefault(emptyList())
                     }
                     val mainDirector = dto.directors.firstOrNull()
                     if (mainDirector != null && mainDirector.id.isNotBlank()) {
@@ -1181,35 +1181,7 @@ fun DetailScreen(
                 }
             }
 
-            // 3. Collections containing this film (last!)
-            if (collections.isNotEmpty()) {
-                item(key = "in_collections") {
-                    val colRowState = rememberLazyListState()
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        CinefinSectionHeader(
-                            title = s.inCollectionsTitle,
-                            eyebrow = s.collectionsTitle.uppercase(),
-                            onScrollLeft = { scope.launch { colRowState.animateScrollBy(-620f) } },
-                            onScrollRight = { scope.launch { colRowState.animateScrollBy(620f) } },
-                            modifier = Modifier.padding(horizontal = 42.dp)
-                        )
-                        LazyRow(
-                            state = colRowState,
-                            contentPadding = PaddingValues(horizontal = 42.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            items(collections, key = { it.id }) { col ->
-                                CinefinPosterCard(
-                                    item = col,
-                                    imageUrl = repository.primaryImageUrl(col, maxWidth = 380),
-                                    width = 148.dp,
-                                    onClick = { onOpenCollection(col) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            // Cast, similar, more by director (collections row removed per UX feedback)
         }
 
         if (showTrailer) {

@@ -894,6 +894,18 @@ class JellyfinRepository(
         ).items
     }
 
+    suspend fun getFavorites(limit: Int = 200): Result<List<BaseItemDto>> = runCatching {
+        apiFor().getItems(
+            userId = session.userId,
+            includeItemTypes = "Movie,Series",
+            recursive = true,
+            filters = "IsFavorite",
+            sortBy = "DateCreated,SortName",
+            sortOrder = "Descending",
+            limit = limit
+        ).items
+    }
+
     suspend fun getRandomMoviePool(
         onlyUnwatched: Boolean = true,
         decadeRange: IntRange? = null,
