@@ -50,6 +50,8 @@ data class SessionState(
     // UI & Screensaver
     val screensaverMinutes: Int = 5,
     val showRatingsOnCards: Boolean = true,
+    val dynamicAccent: Boolean = false,
+    val autoRefreshRate: Boolean = false,
     val appLanguage: String = "es", // es, en
     // Optional standalone Elementum server (generic BYO-server integration, off by default)
     val elementumEnabled: Boolean = false,
@@ -172,6 +174,8 @@ class SessionPreferences(context: Context) {
             subtitlePosition = prefs.getString(KEY_SUB_POSITION, "low") ?: "low",
             screensaverMinutes = prefs.getInt(KEY_SCREENSAVER_MINUTES, 5),
             showRatingsOnCards = prefs.getBoolean(KEY_SHOW_RATINGS_CARDS, true),
+            dynamicAccent = prefs.getBoolean(KEY_DYNAMIC_ACCENT, false),
+            autoRefreshRate = prefs.getBoolean(KEY_AUTO_REFRESH_RATE, false),
             appLanguage = prefs.getString(KEY_APP_LANGUAGE, "es") ?: "es",
             elementumEnabled = prefs.getBoolean(KEY_ELEMENTUM_ENABLED, false),
             elementumUrl = prefs.getString(KEY_ELEMENTUM_URL, "") ?: "",
@@ -253,6 +257,8 @@ class SessionPreferences(context: Context) {
         subtitlePosition: String = current.subtitlePosition,
         screensaverMinutes: Int = current.screensaverMinutes,
         showRatingsOnCards: Boolean = current.showRatingsOnCards,
+        dynamicAccent: Boolean = current.dynamicAccent,
+        autoRefreshRate: Boolean = current.autoRefreshRate,
         appLanguage: String = current.appLanguage
     ) {
         prefs.edit()
@@ -276,6 +282,8 @@ class SessionPreferences(context: Context) {
             .putString(KEY_SUB_POSITION, subtitlePosition)
             .putInt(KEY_SCREENSAVER_MINUTES, screensaverMinutes)
             .putBoolean(KEY_SHOW_RATINGS_CARDS, showRatingsOnCards)
+            .putBoolean(KEY_DYNAMIC_ACCENT, dynamicAccent)
+            .putBoolean(KEY_AUTO_REFRESH_RATE, autoRefreshRate)
             .putString(KEY_APP_LANGUAGE, appLanguage)
             .apply()
         _state.value = readState()
@@ -590,6 +598,8 @@ class SessionPreferences(context: Context) {
         private const val KEY_SUB_POSITION = "sub_position"
         private const val KEY_SCREENSAVER_MINUTES = "screensaver_minutes"
         private const val KEY_SHOW_RATINGS_CARDS = "show_ratings_cards"
+        private const val KEY_DYNAMIC_ACCENT = "dynamic_accent"
+        private const val KEY_AUTO_REFRESH_RATE = "auto_refresh_rate"
         private const val KEY_APP_LANGUAGE = "app_language"
         private const val KEY_ELEMENTUM_ENABLED = "elementum_enabled"
         private const val KEY_ELEMENTUM_URL = "elementum_url"

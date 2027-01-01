@@ -70,6 +70,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -234,6 +235,46 @@ fun PlayerScreen(
         nextEpisode = seriesId?.let { repository.getNextEpisode(it, itemId) }
         nextEpisodeCountdown = null
         nextEpisodeCancelled = false
+    }
+
+    // Automatic display refresh-rate matching (23.976 / 24 / 25 / 30 fps) for Android TV
+    DisposableEffect(sessionSettings.autoRefreshRate, plan?.mediaSource?.id) {
+        val act = context as? android.app.Activity
+        val window = act?.window
+        val origModeId = window?.attributes?.preferredDisplayModeId ?: 0
+        if (sessionSettings.autoRefreshRate && window != null) {
+            val vStream = plan?.mediaSource?.videoStream
+            val fps = vStream?.realFrameRate?.takeIf { it > 1f } ?: vStream?.averageFrameRate?.takeIf { it > 1f }
+            if (fps != null) {
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    val display = act.windowManager.defaultDisplay
+                    val curMode = display.mode
+                    val match = display.supportedModes
+                        .filter { it.physicalWidth == curMode.physicalWidth && it.physicalHeight == curMode.physicalHeight }
+                        .minByOrNull { m ->
+                            val r = m.refreshRate
+                            val ratio = r / fps
+                            val nearestInt = kotlin.math.round(ratio).coerceAtLeast(1f)
+                            kotlin.math.abs(r - fps * nearestInt)
+                        }
+                    if (match != null && match.modeId != curMode.modeId) {
+                        val lp = window.attributes
+                        lp.preferredDisplayModeId = match.modeId
+                        window.attributes = lp
+                    }
+                }
+            }
+        }
+        onDispose {
+            if (window != null && window.attributes.preferredDisplayModeId != origModeId) {
+                runCatching {
+                    val lp = window.attributes
+                    lp.preferredDisplayModeId = origModeId
+                    window.attributes = lp
+                }
+            }
+        }
     }
 
     val exoPlayer = remember {
@@ -1612,7 +1653,57 @@ fun PlayerScreen(
                             },
                             onInteraction = { bumpHud() },
                             formatTime = ::formatDurationMs,
-                            stepSeconds = sessionSettings.skipBackSeconds.coerceIn(10, 30)
+                            stepSeconds = sessionSettings.skipBackSeconds.coerceIn(10, 30),
+                            previewContent = { previewMs ->
+                                val tpMap = itemInfo?.trickplay
+                                if (!tpMap.isNullOrEmpty()) {
+                                    val msKey = plan?.mediaSource?.id?.takeIf { tpMap.containsKey(it) } ?: tpMap.keys.first()
+                                    val byWidth = tpMap[msKey]
+                                    val widthEntry = byWidth?.entries
+                                        ?.sortedBy { it.key.toIntOrNull() ?: Int.MAX_VALUE }
+                                        ?.firstOrNull { (it.key.toIntOrNull() ?: 0) >= 240 }
+                                        ?: byWidth?.entries?.lastOrNull()
+                                    if (widthEntry != null && widthEntry.value.interval > 0L) {
+                                        val info = widthEntry.value
+                                        val tw = info.tileWidth.coerceAtLeast(1)
+                                        val th = info.tileHeight.coerceAtLeast(1)
+                                        val frameIdx = (previewMs / info.interval).toInt().coerceAtLeast(0)
+                                        val perSheet = tw * th
+                                        val sheetIdx = frameIdx / perSheet
+                                        val inSheet = frameIdx % perSheet
+                                        val col = inSheet % tw
+                                        val row = inSheet / tw
+                                        val sheetUrl = repository.trickplayTileUrl(itemId, widthEntry.key.toIntOrNull() ?: info.width, sheetIdx, msKey)
+                                        var tileBmp by remember(sheetUrl, col, row) { mutableStateOf<android.graphics.Bitmap?>(null) }
+                                        LaunchedEffect(sheetUrl, col, row) {
+                                            tileBmp = withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    val loader = coil.ImageLoader(context)
+                                                    val req = coil.request.ImageRequest.Builder(context).data(sheetUrl).allowHardware(false).build()
+                                                    val full = (loader.execute(req).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                                                        ?: return@runCatching null
+                                                    val cw = (full.width / tw).coerceAtLeast(1)
+                                                    val ch = (full.height / th).coerceAtLeast(1)
+                                                    val sx = (col * cw).coerceIn(0, (full.width - cw).coerceAtLeast(0))
+                                                    val sy = (row * ch).coerceIn(0, (full.height - ch).coerceAtLeast(0))
+                                                    android.graphics.Bitmap.createBitmap(full, sx, sy, cw, ch)
+                                                }.getOrNull()
+                                            }
+                                        }
+                                        tileBmp?.let { bmp ->
+                                            androidx.compose.foundation.Image(
+                                                bitmap = bmp.asImageBitmap(),
+                                                contentDescription = null,
+                                                modifier = Modifier
+                                                    .width(184.dp)
+                                                    .height(104.dp)
+                                                    .background(Color.Black, RoundedCornerShape(6.dp))
+                                                    .border(1.dp, CinefinColors.Accent.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),

@@ -803,6 +803,32 @@ fun SettingsScreen(
                     )
                 }
             }
+
+            SettingRow(if (s.isEnglish) "Auto refresh rate matching (24 Hz)" else "Cambio automático de tasa de refresco (24 Hz)") {
+                CinefinFilterChip(
+                    label = if (s.isEnglish) "Off" else "Desactivado",
+                    selected = !session.autoRefreshRate,
+                    onClick = { repository.prefs.updatePlayerSettings(autoRefreshRate = false) }
+                )
+                CinefinFilterChip(
+                    label = if (s.isEnglish) "Auto (match fps)" else "Automático (según fps)",
+                    selected = session.autoRefreshRate,
+                    onClick = { repository.prefs.updatePlayerSettings(autoRefreshRate = true) }
+                )
+            }
+
+            SettingRow(if (s.isEnglish) "Dynamic accent color from poster" else "Color de acento según el póster") {
+                CinefinFilterChip(
+                    label = if (s.isEnglish) "Gold (default)" else "Dorado (por defecto)",
+                    selected = !session.dynamicAccent,
+                    onClick = { repository.prefs.updatePlayerSettings(dynamicAccent = false) }
+                )
+                CinefinFilterChip(
+                    label = if (s.isEnglish) "Adaptive" else "Adaptativo",
+                    selected = session.dynamicAccent,
+                    onClick = { repository.prefs.updatePlayerSettings(dynamicAccent = true) }
+                )
+            }
         }
 
         // 5. Screensaver & Maintenance

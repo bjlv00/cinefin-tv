@@ -476,7 +476,8 @@ fun CinefinDpadSeekBar(
     onInteraction: () -> Unit = {},
     formatTime: (Long) -> String,
     stepSeconds: Int = 15,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    previewContent: (@Composable (Long) -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
     var scrubbing by remember { mutableStateOf(false) }
@@ -565,12 +566,14 @@ fun CinefinDpadSeekBar(
             .padding(vertical = 8.dp)
     ) {
         if (focused || scrubbing) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 6.dp),
-                horizontalArrangement = Arrangement.Center
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                previewContent?.invoke(displayPos)
                 Text(
                     text = if (scrubbing) "⇄ ${formatTime(displayPos)} / ${formatTime(durationMs)}" else "◀ ▶  ${formatTime(displayPos)} / ${formatTime(durationMs)}",
                     style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),

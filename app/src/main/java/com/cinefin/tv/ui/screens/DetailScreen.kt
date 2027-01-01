@@ -117,6 +117,8 @@ fun DetailScreen(
     var directorForRow by remember { mutableStateOf<Pair<String, String>?>(null) }
     var filmAffinityRating by remember { mutableStateOf<String?>(null) }
     var similar by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
+    var specialFeatures by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
+    var dynamicAccentColor by remember(itemId) { mutableStateOf<Color?>(null) }
     var seasons by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
     var allEpisodes by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
     var selectedSeasonKey by remember { mutableStateOf<String?>(null) } // season.id or "S<num>" or "ALL"
@@ -210,6 +212,9 @@ fun DetailScreen(
                         similar = repository.getSimilarItems(itemId).getOrDefault(emptyList())
                     }
                     scope.launch {
+                        specialFeatures = repository.getSpecialFeatures(itemId).getOrDefault(emptyList())
+                    }
+                    scope.launch {
                         collections = repository.getCollectionsForItem(itemId).getOrDefault(emptyList())
                     }
                     val mainDirector = dto.directors.firstOrNull()
@@ -268,6 +273,40 @@ fun DetailScreen(
     val backdropUrl = repository.backdropImageUrl(dto, maxWidth = 1920)
     val posterUrl = repository.primaryImageUrl(dto, maxWidth = 520)
 
+    LaunchedEffect(posterUrl, backdropUrl, session.dynamicAccent) {
+        if (!session.dynamicAccent) { dynamicAccentColor = null; return@LaunchedEffect }
+        val srcUrl = posterUrl ?: backdropUrl ?: return@LaunchedEffect
+        val sampled = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val loader = coil.ImageLoader(context)
+                val req = coil.request.ImageRequest.Builder(context)
+                    .data(srcUrl)
+                    .size(48, 48)
+                    .allowHardware(false)
+                    .build()
+                val bmp = (loader.execute(req).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                    ?: return@runCatching null
+                var rSum = 0.0; var gSum = 0.0; var bSum = 0.0; var wSum = 0.0
+                for (y in 0 until bmp.height step 2) {
+                    for (x in 0 until bmp.width step 2) {
+                        val px = bmp.getPixel(x, y)
+                        val r = android.graphics.Color.red(px)
+                        val g = android.graphics.Color.green(px)
+                        val b = android.graphics.Color.blue(px)
+                        val mx = maxOf(r, g, b); val mn = minOf(r, g, b)
+                        val sat = if (mx > 0) (mx - mn).toDouble() / mx else 0.0
+                        val lum = (r + g + b) / 3.0
+                        val w = if (lum in 28.0..235.0) (0.4 + sat * 2.5) else 0.05
+                        rSum += r * w; gSum += g * w; bSum += b * w; wSum += w
+                    }
+                }
+                if (wSum > 0) Color((rSum / wSum).toInt().coerceIn(0, 255), (gSum / wSum).toInt().coerceIn(0, 255), (bSum / wSum).toInt().coerceIn(0, 255))
+                else null
+            }.getOrNull()
+        }
+        dynamicAccentColor = sampled
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -292,6 +331,20 @@ fun DetailScreen(
                             0.0f to CinefinColors.Background.copy(alpha = 0.25f),
                             0.65f to CinefinColors.Background.copy(alpha = 0.85f),
                             1.0f to CinefinColors.Background
+                        )
+                    )
+            )
+        }
+        dynamicAccentColor?.let { tint ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(480.dp)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(tint.copy(alpha = 0.30f), Color.Transparent),
+                            center = androidx.compose.ui.geometry.Offset(320f, 220f),
+                            radius = 780f
                         )
                     )
             )
@@ -1003,6 +1056,33 @@ fun DetailScreen(
                                         )
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Extras & SpecialFeatures (Criterion-style bonus content)
+            if (specialFeatures.isNotEmpty()) {
+                item(key = "special_features") {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        CinefinSectionHeader(
+                            title = if (s.isEnglish) "Extras & special features" else "Extras y contenido adicional",
+                            eyebrow = "${specialFeatures.size} EXTRAS",
+                            modifier = Modifier.padding(horizontal = 42.dp)
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 42.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            items(specialFeatures, key = { "sf_${it.id}" }) { extra ->
+                                com.cinefin.tv.ui.components.CinefinLandscapeCard(
+                                    item = extra,
+                                    imageUrl = repository.backdropImageUrl(extra, maxWidth = 480)
+                                        ?: repository.primaryImageUrl(extra, maxWidth = 480),
+                                    subtitleOverride = extra.runtimeMinutes?.let { "$it min" } ?: "Extra",
+                                    onClick = { onPlay(extra, 0L, AudioMode.DEFAULT, null) }
+                                )
                             }
                         }
                     }

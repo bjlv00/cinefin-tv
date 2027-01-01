@@ -54,7 +54,8 @@ data class HomeFeedData(
     val festivalSubtitle: String? = null,
     val festivalItems: List<BaseItemDto> = emptyList(),
     val hiddenGems: List<BaseItemDto> = emptyList(),
-    val watchlistItems: List<BaseItemDto> = emptyList()
+    val watchlistItems: List<BaseItemDto> = emptyList(),
+    val recommendedItems: List<BaseItemDto> = emptyList()
 )
 
 data class YearSummaryData(
@@ -368,6 +369,19 @@ class JellyfinRepository(
                     ).items
                 }.getOrDefault(emptyList())
             }
+            val playedMoviesDef = async {
+                runCatching {
+                    api.getItems(
+                        userId = uid,
+                        includeItemTypes = "Movie",
+                        recursive = true,
+                        filters = "IsPlayed",
+                        sortBy = "DatePlayed",
+                        sortOrder = "Descending",
+                        limit = 80
+                    ).items
+                }.getOrDefault(emptyList())
+            }
 
             val collections = collectionsDef.await()
             val latestMovies = latestMoviesDef.await()
@@ -375,6 +389,7 @@ class JellyfinRepository(
             val resume = resumeDef.await()
             val nextUp = nextUpDef.await()
             val libraries = librariesDef.await()
+            val playedMovies = playedMoviesDef.await()
             val discoveryPool = (poolDef.await() + latestMovies).distinctBy { it.id }
 
             // Efemérides: "Tal día como hoy se estrenó..." (same month-day from PremiereDate)
@@ -599,6 +614,32 @@ class JellyfinRepository(
                 .shuffled(kotlin.random.Random(daySeed))
                 .take(6)
 
+            // Personalized daily picks based on actual watch history (genres, decades, directors)
+            val recommendedItems = if (playedMovies.size >= 2) {
+                val gW = mutableMapOf<String, Int>()
+                val dW = mutableMapOf<Int, Int>()
+                val dirW = mutableMapOf<String, Int>()
+                playedMovies.forEach { pm ->
+                    pm.genres.forEach { g -> gW[g] = (gW[g] ?: 0) + 1 }
+                    pm.productionYear?.let { y -> val dec = (y / 10) * 10; dW[dec] = (dW[dec] ?: 0) + 1 }
+                    pm.people.filter { it.type.equals("Director", true) }.forEach { p ->
+                        dirW[p.id] = (dirW[p.id] ?: 0) + 2
+                    }
+                }
+                val rnd = kotlin.random.Random(daySeed)
+                discoveryPool.filter { !it.isPlayed }.map { m ->
+                    var sc = 0.0
+                    m.genres.forEach { g -> sc += (gW[g] ?: 0) * 1.4 }
+                    m.productionYear?.let { y -> sc += (dW[(y / 10) * 10] ?: 0) * 0.9 }
+                    m.people.filter { it.type.equals("Director", true) }.forEach { p ->
+                        sc += (dirW[p.id] ?: 0) * 3.0
+                    }
+                    sc += (m.communityRating ?: 0f) * 0.45
+                    sc += rnd.nextDouble() * 3.0
+                    m to sc
+                }.sortedByDescending { it.second }.take(16).map { it.first }
+            } else emptyList()
+
             HomeFeedData(
                 heroItems = heroPool,
                 resumeItems = resume,
@@ -618,7 +659,8 @@ class JellyfinRepository(
                 festivalSubtitle = chosenFestival.subtitle,
                 festivalItems = festivalItems,
                 hiddenGems = hiddenGems,
-                watchlistItems = watchlistItems
+                watchlistItems = watchlistItems,
+                recommendedItems = recommendedItems
             ).also { saveHomeFeedCache(it) }
         }
     }
@@ -1218,6 +1260,18 @@ class JellyfinRepository(
 
     suspend fun searchRemoteSubtitles(itemId: String, language: String = "spa"): Result<List<RemoteSubtitleInfo>> =
         runCatching { apiFor().searchRemoteSubtitles(itemId, language) }
+
+    suspend fun getSpecialFeatures(itemId: String): Result<List<BaseItemDto>> =
+        runCatching { apiFor().getSpecialFeatures(session.userId, itemId) }
+
+    fun trickplayTileUrl(itemId: String, width: Int, index: Int, mediaSourceId: String? = null): String {
+        val base = normalizeServerUrl(session.serverUrl)
+        val tok = java.net.URLEncoder.encode(session.accessToken, "UTF-8")
+        val ms = mediaSourceId?.takeIf { it.isNotBlank() }?.let {
+            "&MediaSourceId=${java.net.URLEncoder.encode(it, "UTF-8")}"
+        } ?: ""
+        return "$base/Videos/$itemId/Trickplay/$width/$index.jpg?api_key=$tok$ms"
+    }
 
     suspend fun downloadRemoteSubtitle(itemId: String, subtitleId: String): Result<Unit> = runCatching {
         val resp = apiFor().downloadRemoteSubtitle(itemId, subtitleId)

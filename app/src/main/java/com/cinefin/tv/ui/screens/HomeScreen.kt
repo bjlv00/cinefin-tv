@@ -179,6 +179,31 @@ fun HomeScreen(
             }
         }
 
+        // Recomendado para ti hoy (historial real · rotación diaria)
+        if (data.recommendedItems.isNotEmpty()) {
+            item(key = "daily_recommended") {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    CinefinSectionHeader(
+                        title = if (s.isEnglish) "Recommended for you today" else "Recomendado para ti hoy",
+                        eyebrow = if (s.isEnglish) "FOR YOU · DAILY PICKS" else "PARA TI · HOY",
+                        modifier = Modifier.padding(horizontal = 42.dp)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 42.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        items(data.recommendedItems, key = { "rec_${it.id}" }) { movie ->
+                            CinefinPosterCard(
+                                item = movie,
+                                imageUrl = repository.primaryImageUrl(movie, maxWidth = 380),
+                                onClick = { onOpenItem(movie) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Joyas por descubrir (No vistas · IMDb >= 7.7)
         if (data.hiddenGems.isNotEmpty()) {
             item(key = "hidden_gems") {

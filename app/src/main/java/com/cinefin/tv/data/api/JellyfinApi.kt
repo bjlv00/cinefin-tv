@@ -112,6 +112,13 @@ interface JellyfinApi {
         @Query("Fields") fields: String = DEFAULT_FIELDS
     ): ItemsResponse
 
+    @GET("Users/{userId}/Items/{itemId}/SpecialFeatures")
+    suspend fun getSpecialFeatures(
+        @Path("userId") userId: String,
+        @Path("itemId") itemId: String,
+        @Query("Fields") fields: String = DEFAULT_FIELDS
+    ): List<BaseItemDto>
+
     @GET("Shows/{seriesId}/Seasons")
     suspend fun getSeasons(
         @Path("seriesId") seriesId: String,
@@ -258,6 +265,6 @@ interface JellyfinApi {
         const val EPISODE_LIST_FIELDS =
             "Overview,PrimaryImageTag,RunTimeTicks,DateCreated,PremiereDate"
         const val DETAIL_FIELDS =
-            "Overview,Genres,ProductionLocations,CommunityRating,CriticRating,OfficialRating,DateCreated,PremiereDate,People,OriginalTitle,Taglines,Studios,Tags,MediaSources,MediaStreams,RecursiveItemCount,ChildCount,ProviderIds,RemoteTrailers,Chapters"
+            "Overview,Genres,ProductionLocations,CommunityRating,CriticRating,OfficialRating,DateCreated,PremiereDate,People,OriginalTitle,Taglines,Studios,Tags,MediaSources,MediaStreams,RecursiveItemCount,ChildCount,ProviderIds,RemoteTrailers,Chapters,Trickplay"
     }
 }
