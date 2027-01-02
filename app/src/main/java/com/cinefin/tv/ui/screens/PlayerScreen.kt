@@ -1284,28 +1284,55 @@ fun PlayerScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        // #12 Clickable director & cast chips/avatars on pause
+                        // #12 Clickable director & cast chips/avatars on pause + #6 "Seen in" chips
                         val pausePeople = remember(info?.id) {
                             (info?.directors.orEmpty().take(1) + info?.cast.orEmpty().take(5))
+                        }
+                        var seenByPerson by remember(itemId) { mutableStateOf<Map<String, BaseItemDto>>(emptyMap()) }
+                        LaunchedEffect(itemId, info?.id) {
+                            if (pausePeople.isNotEmpty()) {
+                                val ids = pausePeople.mapNotNull { it.id.takeIf { id -> id.isNotBlank() } }.toSet()
+                                val lib = repository.getLibraryMoviesForInsights().getOrDefault(emptyList())
+                                val map = HashMap<String, BaseItemDto>()
+                                lib.forEach { m ->
+                                    if (!m.isPlayed || m.id == itemId) return@forEach
+                                    m.people.forEach { p ->
+                                        if (p.id in ids && !map.containsKey(p.id)) map[p.id] = m
+                                    }
+                                }
+                                seenByPerson = map
+                            }
                         }
                         if (pausePeople.isNotEmpty()) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.Top
                             ) {
                                 pausePeople.take(4).forEach { p ->
-                                    CinefinFilterChip(
-                                        label = p.name,
-                                        selected = false,
-                                        onClick = {
-                                            scope.launch {
-                                                plan?.let { pl ->
-                                                    repository.reportPlaybackStopped(pl, itemId, exoPlayer.currentPosition.coerceAtLeast(0L) * 10_000L)
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        CinefinFilterChip(
+                                            label = p.name,
+                                            selected = false,
+                                            onClick = {
+                                                scope.launch {
+                                                    plan?.let { pl ->
+                                                        repository.reportPlaybackStopped(pl, itemId, exoPlayer.currentPosition.coerceAtLeast(0L) * 10_000L)
+                                                    }
+                                                    onOpenPerson(p.id, p.name)
                                                 }
-                                                onOpenPerson(p.id, p.name)
                                             }
+                                        )
+                                        seenByPerson[p.id]?.let { seen ->
+                                            Text(
+                                                text = "${if (s.isEnglish) "Also:" else "También:"} ${seen.name}${seen.productionYear?.let { " ($it)" } ?: ""}",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = CinefinColors.AccentFocus,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.width(150.dp)
+                                            )
                                         }
-                                    )
+                                    }
                                 }
                             }
                         }

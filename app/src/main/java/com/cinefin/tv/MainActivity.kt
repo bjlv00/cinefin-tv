@@ -124,6 +124,7 @@ private fun CinefinRoot(
             com.cinefin.tv.ui.screens.CatalogScreenCache.clear()
             com.cinefin.tv.ui.screens.SearchScreenCache.clear()
             com.cinefin.tv.ui.components.FocusMemory.clear()
+            repository.clearInsightsCache()
             com.cinefin.tv.ui.screens.SyncPlayState.activeGroup.value = null
             com.cinefin.tv.ui.screens.SyncPlayState.disconnectSocket()
         }
@@ -467,6 +468,10 @@ private fun CinefinRoot(
                         is AppDestination.CollectionDetail -> "col_${current.collectionId}"
                         is AppDestination.PersonDetail -> "person_${current.personId}"
                         AppDestination.YearSummary -> "year_summary"
+                        AppDestination.SixDegrees -> "six_degrees"
+                        AppDestination.CinemaAtlas -> "cinema_atlas"
+                        AppDestination.CinephileDna -> "cinephile_dna"
+                        AppDestination.FilmHistory -> "film_history"
                         is AppDestination.Player -> "player_${current.itemId}"
                         is AppDestination.ElementumPlayer -> "elplayer_${current.tmdbId}"
                     }
@@ -488,6 +493,10 @@ private fun CinefinRoot(
                                 is AppDestination.CollectionDetail -> "col_${dest.collectionId}"
                                 is AppDestination.PersonDetail -> "person_${dest.personId}"
                                 AppDestination.YearSummary -> "year_summary"
+                                AppDestination.SixDegrees -> "six_degrees"
+                                AppDestination.CinemaAtlas -> "cinema_atlas"
+                                AppDestination.CinephileDna -> "cinephile_dna"
+                                AppDestination.FilmHistory -> "film_history"
                                 is AppDestination.Player -> "player_${dest.itemId}"
                                 is AppDestination.ElementumPlayer -> "elplayer_${dest.tmdbId}"
                             }
@@ -511,7 +520,15 @@ private fun CinefinRoot(
                             },
                             onSeeAllCollections = { navigator.selectTab(TopTab.COLLECTIONS) },
                             onSeeAllCatalog = { navigator.selectTab(TopTab.CATALOG) },
-                            onOpenRandomPicker = { showRandomPicker = true }
+                            onOpenRandomPicker = { showRandomPicker = true },
+                            onOpenExplorer = { dest ->
+                                when (dest) {
+                                    "sixdegrees" -> navigator.navigate(AppDestination.SixDegrees)
+                                    "atlas" -> navigator.navigate(AppDestination.CinemaAtlas)
+                                    "dna" -> navigator.navigate(AppDestination.CinephileDna)
+                                    "historytimeline" -> navigator.navigate(AppDestination.FilmHistory)
+                                }
+                            }
                         )
                         TopTab.COLLECTIONS -> CollectionsScreen(
                             repository = repository,
@@ -622,6 +639,36 @@ private fun CinefinRoot(
                         onOpenPerson = { id, name ->
                             navigator.navigate(AppDestination.PersonDetail(id, name))
                         }
+                    )
+
+                    is AppDestination.SixDegrees -> com.cinefin.tv.ui.screens.SixDegreesScreen(
+                        repository = repository,
+                        onBack = { navigator.pop() },
+                        onGoHome = { navigator.selectTab(TopTab.HOME) },
+                        onOpenItem = ::openItem,
+                        onOpenPerson = { id, name -> navigator.navigate(AppDestination.PersonDetail(id, name)) }
+                    )
+
+                    is AppDestination.CinemaAtlas -> com.cinefin.tv.ui.screens.CinemaAtlasScreen(
+                        repository = repository,
+                        onBack = { navigator.pop() },
+                        onGoHome = { navigator.selectTab(TopTab.HOME) },
+                        onOpenItem = ::openItem
+                    )
+
+                    is AppDestination.CinephileDna -> com.cinefin.tv.ui.screens.CinephileDnaScreen(
+                        repository = repository,
+                        onBack = { navigator.pop() },
+                        onGoHome = { navigator.selectTab(TopTab.HOME) },
+                        onOpenYearSummary = { navigator.navigate(AppDestination.YearSummary) },
+                        onOpenPerson = { id, name -> navigator.navigate(AppDestination.PersonDetail(id, name)) }
+                    )
+
+                    is AppDestination.FilmHistory -> com.cinefin.tv.ui.screens.FilmHistoryScreen(
+                        repository = repository,
+                        onBack = { navigator.pop() },
+                        onGoHome = { navigator.selectTab(TopTab.HOME) },
+                        onOpenItem = ::openItem
                     )
 
                     AppDestination.YearSummary -> YearSummaryScreen(

@@ -906,6 +906,31 @@ class JellyfinRepository(
         ).items
     }
 
+    @Volatile private var insightsCacheKey: String = ""
+    @Volatile private var insightsCacheItems: List<BaseItemDto>? = null
+
+    fun clearInsightsCache() {
+        insightsCacheKey = ""
+        insightsCacheItems = null
+    }
+
+    suspend fun getLibraryMoviesForInsights(limit: Int = 1200): Result<List<BaseItemDto>> = runCatching {
+        val key = "${session.serverUrl}|${session.userId}"
+        val cached = insightsCacheItems
+        if (cached != null && insightsCacheKey == key) return@runCatching cached
+        val items = apiFor().getItems(
+            userId = session.userId,
+            includeItemTypes = "Movie",
+            recursive = true,
+            sortBy = "ProductionYear,SortName",
+            sortOrder = "Ascending",
+            limit = limit
+        ).items
+        insightsCacheKey = key
+        insightsCacheItems = items
+        items
+    }
+
     suspend fun getRandomMoviePool(
         onlyUnwatched: Boolean = true,
         decadeRange: IntRange? = null,

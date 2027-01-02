@@ -71,7 +71,8 @@ fun HomeScreen(
     onOpenCollection: (BaseItemDto) -> Unit,
     onSeeAllCollections: () -> Unit,
     onSeeAllCatalog: () -> Unit,
-    onOpenRandomPicker: () -> Unit
+    onOpenRandomPicker: () -> Unit,
+    onOpenExplorer: (String) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val s = LocalStrings.current
@@ -484,6 +485,34 @@ fun HomeScreen(
                                 onClick = { onOpenItem(film) }
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // Descubre tu filmoteca (Seis grados, Atlas, ADN cinéfilo, Historia del cine)
+        item(key = "cinephile_hub") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CinefinSectionHeader(
+                    title = if (s.isEnglish) "Discover your library" else "Descubre tu filmoteca",
+                    eyebrow = if (s.isEnglish) "CINEPHILE EXPLORER" else "EXPLORADOR CINÉFILO",
+                    modifier = Modifier.padding(horizontal = 42.dp)
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 42.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        CinefinButton(text = if (s.isEnglish) "Six degrees" else "Seis grados de cine", primary = false, onClick = { onOpenExplorer("sixdegrees") })
+                    }
+                    item {
+                        CinefinButton(text = if (s.isEnglish) "Cinema Atlas" else "Atlas y Pasaporte", primary = false, onClick = { onOpenExplorer("atlas") })
+                    }
+                    item {
+                        CinefinButton(text = if (s.isEnglish) "Cinephile DNA" else "Tu ADN cinéfilo", primary = false, onClick = { onOpenExplorer("dna") })
+                    }
+                    item {
+                        CinefinButton(text = if (s.isEnglish) "Film History" else "Historia del cine", primary = false, onClick = { onOpenExplorer("historytimeline") })
                     }
                 }
             }

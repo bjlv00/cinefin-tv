@@ -25,6 +25,10 @@ sealed interface AppDestination {
     data class CollectionDetail(val collectionId: String, val title: String) : AppDestination
     data class PersonDetail(val personId: String, val name: String) : AppDestination
     data object YearSummary : AppDestination
+    data object SixDegrees : AppDestination
+    data object CinemaAtlas : AppDestination
+    data object CinephileDna : AppDestination
+    data object FilmHistory : AppDestination
     data class Player(
         val itemId: String,
         val title: String,
