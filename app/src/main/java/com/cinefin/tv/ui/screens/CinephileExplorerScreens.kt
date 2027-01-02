@@ -197,7 +197,7 @@ fun SixDegreesScreen(
         val q = ArrayDeque<String>()
         q.add(start)
         var visited = 0
-        while (q.isNotEmpty() && visited < 40_000) {
+        while (q.isNotEmpty() && visited < 150_000) {
             val cur = q.removeFirst()
             visited++
             val neighbors = graph[cur].orEmpty()

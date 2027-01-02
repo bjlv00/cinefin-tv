@@ -102,7 +102,7 @@ data class ExternalSubtitleTrack(
 
 @kotlinx.serialization.Serializable
 private data class InsightsIndexRecord(
-    val version: Int = 1,
+    val version: Int = 2,
     val key: String = "",
     val lastSyncAt: Long = 0L,
     val lastFullSyncAt: Long = 0L,
@@ -957,7 +957,7 @@ class JellyfinRepository(
         val file = insightsCacheFile() ?: return@runCatching null
         if (!file.exists()) return@runCatching null
         val rec = json.decodeFromString<InsightsIndexRecord>(file.readText())
-        if (rec.version == 1 && rec.key == expectedKey && rec.items.isNotEmpty()) rec else null
+        if (rec.version == 2 && rec.key == expectedKey && rec.items.isNotEmpty()) rec else null
     }.getOrNull()
 
     private fun writeInsightsDisk(rec: InsightsIndexRecord) {
@@ -980,12 +980,11 @@ class JellyfinRepository(
     }
 
     private suspend fun fetchInsightsFullInternal(
-        maxTotal: Int = 2500,
         onProgress: ((loaded: Int, total: Int) -> Unit)? = null
     ): Pair<List<BaseItemDto>, Boolean> {
         val api = apiFor()
         val all = ArrayList<BaseItemDto>()
-        var pageSize = 150
+        var pageSize = 200
         var startIndex = 0
         var totalCount: Int? = null
         var useLiteFields = false
@@ -1004,7 +1003,7 @@ class JellyfinRepository(
             enableImageTypes = "Primary"
         )
 
-        while (startIndex < maxTotal) {
+        while (true) {
             val res = try {
                 fetchPage(startIndex, pageSize, useLiteFields)
             } catch (e: Throwable) {
@@ -1031,14 +1030,13 @@ class JellyfinRepository(
             if (res.items.isEmpty()) break
             res.items.forEach { all.add(compactInsightsItem(it)) }
             startIndex += res.items.size
-            onProgress?.invoke(all.size, (totalCount ?: all.size).coerceAtMost(maxTotal))
+            onProgress?.invoke(all.size, totalCount ?: all.size)
             if (totalCount != null && startIndex >= totalCount) break
         }
         return all.distinctBy { it.id } to peopleMissing
     }
 
     suspend fun getLibraryMoviesForInsights(
-        maxTotal: Int = 2500,
         forceFull: Boolean = false,
         onProgress: ((loaded: Int, total: Int) -> Unit)? = null
     ): Result<List<BaseItemDto>> = runCatching {
@@ -1069,7 +1067,7 @@ class JellyfinRepository(
                     return@runCatching disk.items
                 }
             }
-            val (items, peopleMissing) = fetchInsightsFullInternal(maxTotal, onProgress)
+            val (items, peopleMissing) = fetchInsightsFullInternal(onProgress)
             val now = System.currentTimeMillis()
             insightsPeopleMissing = peopleMissing
             insightsCacheKey = key
@@ -1077,7 +1075,7 @@ class JellyfinRepository(
             insightsLastSyncAt = now
             insightsLastFullSyncAt = now
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                writeInsightsDisk(InsightsIndexRecord(1, key, now, now, peopleMissing, items))
+                writeInsightsDisk(InsightsIndexRecord(2, key, now, now, peopleMissing, items))
             }
             items
         } finally {
@@ -1110,7 +1108,7 @@ class JellyfinRepository(
                 insightsLastSyncAt = ts
                 insightsLastFullSyncAt = ts
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    writeInsightsDisk(InsightsIndexRecord(1, key, ts, ts, peopleMissing, items))
+                    writeInsightsDisk(InsightsIndexRecord(2, key, ts, ts, peopleMissing, items))
                 }
                 return items
             }
@@ -1124,7 +1122,7 @@ class JellyfinRepository(
 
             // 1) New movies sorted by DateCreated desc (stop as soon as a page has no unseen items)
             var start = 0
-            while (start < 500) {
+            while (true) {
                 val res = runCatching {
                     api.getItems(
                         userId = session.userId,
@@ -1158,7 +1156,7 @@ class JellyfinRepository(
             val playedIds = HashSet<String>()
             var reconOk = true
             var rStart = 0
-            while (rStart < 5000) {
+            while (true) {
                 val res = runCatching {
                     api.getItems(
                         userId = session.userId,
@@ -1194,7 +1192,7 @@ class JellyfinRepository(
                         changed = true
                     }
                 }
-                val missing = liveIds.filter { !map.containsKey(it) }.take(250)
+                val missing = liveIds.filter { !map.containsKey(it) }
                 missing.chunked(50).forEach { chunk ->
                     val res = runCatching {
                         api.getItems(
@@ -1216,7 +1214,7 @@ class JellyfinRepository(
             insightsCacheItems = updated
             insightsLastSyncAt = ts
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                writeInsightsDisk(InsightsIndexRecord(1, key, ts, insightsLastFullSyncAt, insightsPeopleMissing, updated))
+                writeInsightsDisk(InsightsIndexRecord(2, key, ts, insightsLastFullSyncAt, insightsPeopleMissing, updated))
             }
             if (changed) updated else null
         } catch (e: Throwable) {
