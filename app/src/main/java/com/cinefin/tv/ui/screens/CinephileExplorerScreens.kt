@@ -11,31 +11,29 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +58,7 @@ import com.cinefin.tv.ui.components.CinefinSectionHeader
 import com.cinefin.tv.ui.i18n.LocalStrings
 import com.cinefin.tv.ui.theme.CinefinColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 import kotlin.math.sqrt
@@ -101,6 +100,45 @@ fun ExplorerHeader(
     }
 }
 
+@Composable
+private fun ExplorerErrorView(
+    title: String,
+    message: String,
+    onBack: () -> Unit,
+    onGoHome: () -> Unit,
+    onRetry: () -> Unit
+) {
+    val s = LocalStrings.current
+    Column(
+        modifier = Modifier.fillMaxSize().background(CinefinColors.Background).padding(top = 26.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        ExplorerHeader(
+            title = title,
+            eyebrow = if (s.isEnglish) "LOAD ERROR" else "ERROR AL CARGAR",
+            onBack = onBack,
+            onGoHome = onGoHome
+        )
+        Column(
+            modifier = Modifier
+                .padding(horizontal = 42.dp)
+                .fillMaxWidth()
+                .background(CinefinColors.Surface, RoundedCornerShape(12.dp))
+                .border(1.dp, CinefinColors.Border, RoundedCornerShape(12.dp))
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = CinefinColors.TextSecondary)
+            CinefinButton(
+                text = if (s.isEnglish) "Retry" else "Reintentar",
+                icon = Icons.Rounded.Refresh,
+                primary = true,
+                onClick = onRetry
+            )
+        }
+    }
+}
+
 // ---- #1 Six Degrees of Cinema ----
 @Composable
 fun SixDegreesScreen(
@@ -111,7 +149,13 @@ fun SixDegreesScreen(
     onOpenPerson: (String, String) -> Unit
 ) {
     val s = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    var reloadKey by remember { mutableIntStateOf(0) }
+    var progressText by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
     var movies by remember { mutableStateOf<List<BaseItemDto>?>(null) }
+    var connectedMovies by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
+    var peopleMissing by remember { mutableStateOf(false) }
     var movieA by remember { mutableStateOf<BaseItemDto?>(null) }
     var movieB by remember { mutableStateOf<BaseItemDto?>(null) }
     var path by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -151,40 +195,116 @@ fun SixDegreesScreen(
         return emptyList()
     }
 
-    LaunchedEffect(Unit) {
-        val loaded = repository.getLibraryMoviesForInsights().getOrDefault(emptyList())
-        val (mMap, pMap, g) = withContext(Dispatchers.Default) {
-            val mm = loaded.associateBy { it.id }
-            val pm = HashMap<String, BaseItemPerson>()
-            val gr = HashMap<String, MutableList<String>>()
-            loaded.forEach { m ->
-                val mk = "m:${m.id}"
-                m.people.take(14).forEach { p ->
-                    if (p.id.isNotBlank() && p.name.isNotBlank()) {
-                        val pk = "p:${p.id}"
-                        pm.putIfAbsent(p.id, p)
-                        gr.getOrPut(mk) { mutableListOf() }.add(pk)
-                        gr.getOrPut(pk) { mutableListOf() }.add(mk)
+    fun pickConnectedPair(pool: List<BaseItemDto>, graph: Map<String, List<String>>): Triple<BaseItemDto, BaseItemDto, List<String>>? {
+        if (pool.size < 2) return null
+        var bestA = pool.first()
+        var bestB = pool[1]
+        var bestPath = emptyList<String>()
+        for (attempt in 0 until 30) {
+            val a = pool.random()
+            val b = pool.filter { it.id != a.id }.random()
+            if (attempt == 0) { bestA = a; bestB = b }
+            val p = solve(a, b, graph)
+            if (p.isNotEmpty()) {
+                val deg = (p.size - 1) / 2
+                bestA = a; bestB = b; bestPath = p
+                if (deg in 2..5) break
+            }
+        }
+        return Triple(bestA, bestB, bestPath)
+    }
+
+    LaunchedEffect(reloadKey) {
+        errorMsg = null
+        movies = null
+        progressText = ""
+        val result = repository.getLibraryMoviesForInsights { done, total ->
+            progressText = "$done${if (total > done) " / $total" else ""}"
+        }
+        result.onFailure { err ->
+            errorMsg = err.message ?: (if (s.isEnglish) "Could not load library." else "No se pudo cargar la biblioteca.")
+        }.onSuccess { loaded ->
+            peopleMissing = repository.insightsPeopleMissing
+            val (mMap, pMap, g, conn) = withContext(Dispatchers.Default) {
+                val mm = loaded.associateBy { it.id }
+                val pm = HashMap<String, BaseItemPerson>()
+                val gr = HashMap<String, MutableList<String>>()
+                val withPeople = ArrayList<BaseItemDto>()
+                loaded.forEach { m ->
+                    val mk = "m:${m.id}"
+                    var hasAny = false
+                    m.people.take(14).forEach { p ->
+                        if (p.id.isNotBlank() && p.name.isNotBlank()) {
+                            val pk = "p:${p.id}"
+                            pm.putIfAbsent(p.id, p)
+                            gr.getOrPut(mk) { mutableListOf() }.add(pk)
+                            gr.getOrPut(pk) { mutableListOf() }.add(mk)
+                            hasAny = true
+                        }
                     }
+                    if (hasAny) withPeople.add(m)
+                }
+                listOf(mm, pm, gr, withPeople)
+            }
+            @Suppress("UNCHECKED_CAST") val mmTyped = mMap as Map<String, BaseItemDto>
+            @Suppress("UNCHECKED_CAST") val pmTyped = pMap as Map<String, BaseItemPerson>
+            @Suppress("UNCHECKED_CAST") val grTyped = g as Map<String, List<String>>
+            @Suppress("UNCHECKED_CAST") val connTyped = conn as List<BaseItemDto>
+
+            movies = loaded
+            connectedMovies = connTyped
+            movieMap = mmTyped
+            personMap = pmTyped
+            adj = grTyped
+            if (connTyped.size >= 2) {
+                val pick = withContext(Dispatchers.Default) { pickConnectedPair(connTyped, grTyped) }
+                if (pick != null) {
+                    movieA = pick.first
+                    movieB = pick.second
+                    path = pick.third
                 }
             }
-            Triple(mm, pm, gr)
-        }
-        movies = loaded
-        movieMap = mMap
-        personMap = pMap
-        adj = g
-        if (loaded.size >= 2) {
-            val a = loaded.random()
-            val b = loaded.filter { it.id != a.id }.random()
-            movieA = a; movieB = b
-            path = withContext(Dispatchers.Default) { solve(a, b, g) }
         }
     }
 
+    val title = if (s.isEnglish) "Six degrees of cinema" else "Seis grados de cine"
+    val err = errorMsg
+    if (err != null) {
+        ExplorerErrorView(
+            title = title,
+            message = err,
+            onBack = onBack,
+            onGoHome = onGoHome,
+            onRetry = {
+                repository.clearInsightsCache()
+                reloadKey++
+            }
+        )
+        return
+    }
     val list = movies
     if (list == null) {
-        CinefinLoadingView(if (s.isEnglish) "Indexing library graph…" else "Indexando grafo de la filmoteca…")
+        val base = if (s.isEnglish) "Indexing library graph…" else "Indexando grafo de la filmoteca…"
+        CinefinLoadingView(if (progressText.isNotEmpty()) "$base ($progressText)" else base)
+        return
+    }
+    if (connectedMovies.size < 2) {
+        ExplorerErrorView(
+            title = title,
+            message = if (peopleMissing) {
+                if (s.isEnglish) "Your Jellyfin server could not return cast/director metadata for the full library."
+                else "Tu servidor Jellyfin no pudo devolver los datos de reparto y dirección de toda la biblioteca."
+            } else {
+                if (s.isEnglish) "Not enough movies with cast/director metadata were found to build the graph."
+                else "No hay suficientes películas con datos de reparto y dirección para construir el grafo."
+            },
+            onBack = onBack,
+            onGoHome = onGoHome,
+            onRetry = {
+                repository.clearInsightsCache()
+                reloadKey++
+            }
+        )
         return
     }
 
@@ -195,8 +315,8 @@ fun SixDegreesScreen(
     ) {
         item {
             ExplorerHeader(
-                title = if (s.isEnglish) "Six degrees of cinema" else "Seis grados de cine",
-                eyebrow = "${list.size} ${if (s.isEnglish) "FILMS INDEXED" else "PELÍCULAS INDEXADAS"}",
+                title = title,
+                eyebrow = "${connectedMovies.size} ${if (s.isEnglish) "FILMS INDEXED" else "PELÍCULAS INDEXADAS"}",
                 onBack = onBack,
                 onGoHome = onGoHome
             )
@@ -212,11 +332,13 @@ fun SixDegreesScreen(
                     icon = Icons.Rounded.Casino,
                     primary = true,
                     onClick = {
-                        if (list.size >= 2) {
-                            val a = list.random()
-                            val b = list.filter { it.id != a.id }.random()
-                            movieA = a; movieB = b
-                            path = solve(a, b, adj)
+                        scope.launch {
+                            val pick = withContext(Dispatchers.Default) { pickConnectedPair(connectedMovies, adj) }
+                            if (pick != null) {
+                                movieA = pick.first
+                                movieB = pick.second
+                                path = pick.third
+                            }
                         }
                     }
                 )
@@ -303,28 +425,55 @@ fun CinemaAtlasScreen(
     onOpenItem: (BaseItemDto) -> Unit
 ) {
     val s = LocalStrings.current
+    var reloadKey by remember { mutableIntStateOf(0) }
+    var progressText by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
     var countries by remember { mutableStateOf<List<AtlasCountryStat>?>(null) }
     var filterMode by remember { mutableStateOf("all") }
     var selectedCountry by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
-        val loaded = repository.getLibraryMoviesForInsights().getOrDefault(emptyList())
-        countries = withContext(Dispatchers.Default) {
-            val map = HashMap<String, MutableList<BaseItemDto>>()
-            loaded.forEach { m ->
-                m.normalizedCountries.toSet().forEach { c ->
-                    if (c.isNotBlank()) map.getOrPut(c) { mutableListOf() }.add(m)
+    LaunchedEffect(reloadKey) {
+        errorMsg = null
+        countries = null
+        progressText = ""
+        repository.getLibraryMoviesForInsights { done, total ->
+            progressText = "$done${if (total > done) " / $total" else ""}"
+        }.onFailure { err ->
+            errorMsg = err.message ?: (if (s.isEnglish) "Could not load library." else "No se pudo cargar la biblioteca.")
+        }.onSuccess { loaded ->
+            countries = withContext(Dispatchers.Default) {
+                val map = HashMap<String, MutableList<BaseItemDto>>()
+                loaded.forEach { m ->
+                    m.normalizedCountries.toSet().forEach { c ->
+                        if (c.isNotBlank()) map.getOrPut(c) { mutableListOf() }.add(m)
+                    }
                 }
+                map.entries.map { (name, items) ->
+                    AtlasCountryStat(name, items.size, items.count { it.isPlayed }, items.sortedByDescending { it.communityRating ?: 0f })
+                }.sortedByDescending { it.total }
             }
-            map.entries.map { (name, items) ->
-                AtlasCountryStat(name, items.size, items.count { it.isPlayed }, items.sortedByDescending { it.communityRating ?: 0f })
-            }.sortedByDescending { it.total }
         }
     }
 
+    val title = if (s.isEnglish) "Cinema Atlas & Passport" else "Atlas y Pasaporte cinéfilo"
+    val err = errorMsg
+    if (err != null) {
+        ExplorerErrorView(
+            title = title,
+            message = err,
+            onBack = onBack,
+            onGoHome = onGoHome,
+            onRetry = {
+                repository.clearInsightsCache()
+                reloadKey++
+            }
+        )
+        return
+    }
     val all = countries
     if (all == null) {
-        CinefinLoadingView(if (s.isEnglish) "Drawing world atlas…" else "Trazando atlas mundial…")
+        val base = if (s.isEnglish) "Drawing world atlas…" else "Trazando atlas mundial…"
+        CinefinLoadingView(if (progressText.isNotEmpty()) "$base ($progressText)" else base)
         return
     }
     val visitedCount = all.count { it.watched > 0 }
@@ -342,7 +491,7 @@ fun CinemaAtlasScreen(
     ) {
         item {
             ExplorerHeader(
-                title = if (s.isEnglish) "Cinema Atlas & Passport" else "Atlas y Pasaporte cinéfilo",
+                title = title,
                 eyebrow = "✦ $visitedCount / ${all.size} ${if (s.isEnglish) "VISITED" else "PAÍSES VISITADOS"} · ${all.size - visitedCount} ${if (s.isEnglish) "PENDING" else "PENDIENTES"}",
                 onBack = onBack,
                 onGoHome = onGoHome
@@ -403,17 +552,31 @@ fun CinemaAtlasScreen(
             }
         }
         item {
-            FlowRow(
-                modifier = Modifier.padding(horizontal = 42.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                shown.forEach { c ->
-                    CinefinFilterChip(
-                        label = "${c.name}  ${c.watched}/${c.total}",
-                        selected = selectedCountry == c.name,
-                        onClick = { selectedCountry = if (selectedCountry == c.name) null else c.name }
-                    )
+            if (shown.isEmpty()) {
+                Text(
+                    text = if (all.isEmpty()) {
+                        if (s.isEnglish) "No production countries were found in your movie metadata."
+                        else "No se encontraron países de producción en los metadatos de tus películas."
+                    } else {
+                        if (s.isEnglish) "No countries match this filter." else "Ningún país coincide con este filtro."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CinefinColors.TextSecondary,
+                    modifier = Modifier.padding(horizontal = 42.dp)
+                )
+            } else {
+                FlowRow(
+                    modifier = Modifier.padding(horizontal = 42.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    shown.forEach { c ->
+                        CinefinFilterChip(
+                            label = "${c.name}  ${c.watched}/${c.total}",
+                            selected = selectedCountry == c.name,
+                            onClick = { selectedCountry = if (selectedCountry == c.name) null else c.name }
+                        )
+                    }
                 }
             }
         }
@@ -450,13 +613,45 @@ fun CinephileDnaScreen(
     onOpenPerson: (String, String) -> Unit
 ) {
     val s = LocalStrings.current
+    var reloadKey by remember { mutableIntStateOf(0) }
+    var progressText by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
     var loaded by remember { mutableStateOf<List<BaseItemDto>?>(null) }
-    LaunchedEffect(Unit) {
-        loaded = repository.getLibraryMoviesForInsights().getOrDefault(emptyList())
+    var peopleMissing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(reloadKey) {
+        errorMsg = null
+        loaded = null
+        progressText = ""
+        repository.getLibraryMoviesForInsights { done, total ->
+            progressText = "$done${if (total > done) " / $total" else ""}"
+        }.onFailure { err ->
+            errorMsg = err.message ?: (if (s.isEnglish) "Could not load library." else "No se pudo cargar la biblioteca.")
+        }.onSuccess {
+            peopleMissing = repository.insightsPeopleMissing
+            loaded = it
+        }
+    }
+
+    val title = if (s.isEnglish) "Your Cinephile DNA" else "Tu ADN cinéfilo"
+    val err = errorMsg
+    if (err != null) {
+        ExplorerErrorView(
+            title = title,
+            message = err,
+            onBack = onBack,
+            onGoHome = onGoHome,
+            onRetry = {
+                repository.clearInsightsCache()
+                reloadKey++
+            }
+        )
+        return
     }
     val movies = loaded
     if (movies == null) {
-        CinefinLoadingView(if (s.isEnglish) "Analyzing your Cinephile DNA…" else "Analizando tu ADN cinéfilo…")
+        val base = if (s.isEnglish) "Analyzing your Cinephile DNA…" else "Analizando tu ADN cinéfilo…"
+        CinefinLoadingView(if (progressText.isNotEmpty()) "$base ($progressText)" else base)
         return
     }
     val played = remember(movies) { movies.filter { it.isPlayed } }
@@ -502,7 +697,7 @@ fun CinephileDnaScreen(
     ) {
         item {
             ExplorerHeader(
-                title = if (s.isEnglish) "Your Cinephile DNA" else "Tu ADN cinéfilo",
+                title = title,
                 eyebrow = "${played.size} / ${movies.size} ${if (s.isEnglish) "FILMS WATCHED" else "PELÍCULAS VISTAS"}",
                 onBack = onBack,
                 onGoHome = onGoHome
@@ -536,13 +731,17 @@ fun CinephileDnaScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(if (s.isEnglish) "FAVORITE DECADES" else "DÉCADAS FAVORITAS", style = MaterialTheme.typography.labelSmall, color = CinefinColors.Accent)
-                decades.forEach { (dec, cnt) ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(dec, style = MaterialTheme.typography.bodyMedium, color = CinefinColors.TextPrimary, modifier = Modifier.width(56.dp))
-                        Box(modifier = Modifier.weight(1f).height(8.dp).background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(99.dp))) {
-                            Box(modifier = Modifier.fillMaxWidth(cnt.toFloat() / maxDec).height(8.dp).background(CinefinColors.AccentFocus, RoundedCornerShape(99.dp)))
+                if (decades.isEmpty()) {
+                    Text(if (s.isEnglish) "No watched movies yet." else "Aún sin películas vistas.", color = CinefinColors.TextSecondary)
+                } else {
+                    decades.forEach { (dec, cnt) ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(dec, style = MaterialTheme.typography.bodyMedium, color = CinefinColors.TextPrimary, modifier = Modifier.width(56.dp))
+                            Box(modifier = Modifier.weight(1f).height(8.dp).background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(99.dp))) {
+                                Box(modifier = Modifier.fillMaxWidth((cnt.toFloat() / maxDec).coerceIn(0f, 1f)).height(8.dp).background(CinefinColors.AccentFocus, RoundedCornerShape(99.dp)))
+                            }
+                            Text("$cnt", style = MaterialTheme.typography.labelLarge, color = CinefinColors.Accent, modifier = Modifier.width(34.dp))
                         }
-                        Text("$cnt", style = MaterialTheme.typography.labelLarge, color = CinefinColors.Accent, modifier = Modifier.width(34.dp))
                     }
                 }
             }
@@ -555,7 +754,13 @@ fun CinephileDnaScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(if (s.isEnglish) "BLIND SPOTS · 4+ FILMS, 0 WATCHED" else "DEUDAS PENDIENTES · 4+ PELÍCULAS, 0 VISTAS", style = MaterialTheme.typography.labelSmall, color = CinefinColors.Accent)
-                if (blindSpots.isEmpty()) {
+                if (peopleMissing) {
+                    Text(
+                        if (s.isEnglish) "Cast and director metadata were unavailable on this server response."
+                        else "Los datos de dirección y reparto no estuvieron disponibles en la respuesta del servidor.",
+                        color = CinefinColors.TextSecondary
+                    )
+                } else if (blindSpots.isEmpty()) {
                     Text(if (s.isEnglish) "No big blind spots yet!" else "¡No tienes grandes directores sin estrenar!", color = CinefinColors.TextSecondary)
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -585,13 +790,43 @@ fun FilmHistoryScreen(
     onOpenItem: (BaseItemDto) -> Unit
 ) {
     val s = LocalStrings.current
+    var reloadKey by remember { mutableIntStateOf(0) }
+    var progressText by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
     var loaded by remember { mutableStateOf<List<BaseItemDto>?>(null) }
-    LaunchedEffect(Unit) {
-        loaded = repository.getLibraryMoviesForInsights().getOrDefault(emptyList())
+
+    LaunchedEffect(reloadKey) {
+        errorMsg = null
+        loaded = null
+        progressText = ""
+        repository.getLibraryMoviesForInsights { done, total ->
+            progressText = "$done${if (total > done) " / $total" else ""}"
+        }.onFailure { err ->
+            errorMsg = err.message ?: (if (s.isEnglish) "Could not load library." else "No se pudo cargar la biblioteca.")
+        }.onSuccess {
+            loaded = it
+        }
+    }
+
+    val title = if (s.isEnglish) "History of cinema" else "Historia del cine"
+    val err = errorMsg
+    if (err != null) {
+        ExplorerErrorView(
+            title = title,
+            message = err,
+            onBack = onBack,
+            onGoHome = onGoHome,
+            onRetry = {
+                repository.clearInsightsCache()
+                reloadKey++
+            }
+        )
+        return
     }
     val movies = loaded
     if (movies == null) {
-        CinefinLoadingView(if (s.isEnglish) "Building museum timeline…" else "Construyendo línea del tiempo…")
+        val base = if (s.isEnglish) "Building museum timeline…" else "Construyendo línea del tiempo…"
+        CinefinLoadingView(if (progressText.isNotEmpty()) "$base ($progressText)" else base)
         return
     }
     val eras = remember(s.isEnglish) {
@@ -613,34 +848,44 @@ fun FilmHistoryScreen(
     ) {
         item {
             ExplorerHeader(
-                title = if (s.isEnglish) "History of cinema" else "Historia del cine",
-                eyebrow = "1895 → ${Calendar.getInstance().get(Calendar.YEAR)}",
+                title = title,
+                eyebrow = "1895 → ${Calendar.getInstance().get(Calendar.YEAR)} · ${movies.size} ${if (s.isEnglish) "FILMS" else "PELÍCULAS"}",
                 onBack = onBack,
                 onGoHome = onGoHome
             )
         }
-        items(eras, key = { it.years }) { era ->
-            val list = remember(movies, era) { movies.filter { (it.productionYear ?: 0) in era.min..era.max } }
-            val watched = list.count { it.isPlayed }
-            val top = remember(list) { list.sortedByDescending { it.communityRating ?: 0f }.take(12) }
-            val pct = if (list.isEmpty()) 0f else watched.toFloat() / list.size
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(modifier = Modifier.padding(horizontal = 42.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${era.years}  ·  $watched / ${list.size} ${if (s.isEnglish) "WATCHED" else "VISTAS"} (${(pct * 100).toInt()}%)", style = MaterialTheme.typography.labelSmall, color = CinefinColors.Accent)
-                    Text(era.title, style = MaterialTheme.typography.headlineSmall, color = CinefinColors.TextPrimary)
-                    Text(era.subtitle, style = MaterialTheme.typography.bodySmall, color = CinefinColors.TextSecondary)
-                    Spacer(Modifier.height(2.dp))
-                    Box(modifier = Modifier.width(340.dp).height(5.dp).background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(99.dp))) {
-                        Box(modifier = Modifier.fillMaxWidth(pct).height(5.dp).background(CinefinColors.AccentFocus, RoundedCornerShape(99.dp)))
+        if (movies.isEmpty()) {
+            item {
+                Text(
+                    if (s.isEnglish) "No movies found in your library." else "No se encontraron películas en tu biblioteca.",
+                    color = CinefinColors.TextSecondary,
+                    modifier = Modifier.padding(horizontal = 42.dp)
+                )
+            }
+        } else {
+            items(eras, key = { it.years }) { era ->
+                val list = remember(movies, era) { movies.filter { (it.productionYear ?: 0) in era.min..era.max } }
+                val watched = list.count { it.isPlayed }
+                val top = remember(list) { list.sortedByDescending { it.communityRating ?: 0f }.take(12) }
+                val pct = (if (list.isEmpty()) 0f else watched.toFloat() / list.size).coerceIn(0f, 1f)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = 42.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("${era.years}  ·  $watched / ${list.size} ${if (s.isEnglish) "WATCHED" else "VISTAS"} (${(pct * 100).toInt()}%)", style = MaterialTheme.typography.labelSmall, color = CinefinColors.Accent)
+                        Text(era.title, style = MaterialTheme.typography.headlineSmall, color = CinefinColors.TextPrimary)
+                        Text(era.subtitle, style = MaterialTheme.typography.bodySmall, color = CinefinColors.TextSecondary)
+                        Spacer(Modifier.height(2.dp))
+                        Box(modifier = Modifier.width(340.dp).height(5.dp).background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(99.dp))) {
+                            Box(modifier = Modifier.fillMaxWidth(pct).height(5.dp).background(CinefinColors.AccentFocus, RoundedCornerShape(99.dp)))
+                        }
                     }
-                }
-                if (top.isNotEmpty()) {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 42.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        items(top, key = { "${era.years}_${it.id}" }) { m ->
-                            CinefinPosterCard(item = m, imageUrl = repository.primaryImageUrl(m, 340), onClick = { onOpenItem(m) })
+                    if (top.isNotEmpty()) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 42.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            items(top, key = { "${era.years}_${it.id}" }) { m ->
+                                CinefinPosterCard(item = m, imageUrl = repository.primaryImageUrl(m, 340), onClick = { onOpenItem(m) })
+                            }
                         }
                     }
                 }

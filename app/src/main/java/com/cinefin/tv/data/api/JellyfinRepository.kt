@@ -136,7 +136,7 @@ class JellyfinRepository(
     val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
         .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(40, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             val current = prefs.current
@@ -906,29 +906,95 @@ class JellyfinRepository(
         ).items
     }
 
+    private val insightsMutex = kotlinx.coroutines.sync.Mutex()
     @Volatile private var insightsCacheKey: String = ""
     @Volatile private var insightsCacheItems: List<BaseItemDto>? = null
+    @Volatile var insightsPeopleMissing: Boolean = false
+        private set
 
     fun clearInsightsCache() {
         insightsCacheKey = ""
         insightsCacheItems = null
+        insightsPeopleMissing = false
     }
 
-    suspend fun getLibraryMoviesForInsights(limit: Int = 1200): Result<List<BaseItemDto>> = runCatching {
+    suspend fun getLibraryMoviesForInsights(
+        maxTotal: Int = 2500,
+        onProgress: ((loaded: Int, total: Int) -> Unit)? = null
+    ): Result<List<BaseItemDto>> = runCatching {
         val key = "${session.serverUrl}|${session.userId}"
-        val cached = insightsCacheItems
-        if (cached != null && insightsCacheKey == key) return@runCatching cached
-        val items = apiFor().getItems(
-            userId = session.userId,
-            includeItemTypes = "Movie",
-            recursive = true,
-            sortBy = "ProductionYear,SortName",
-            sortOrder = "Ascending",
-            limit = limit
-        ).items
-        insightsCacheKey = key
-        insightsCacheItems = items
-        items
+        val quick = insightsCacheItems
+        if (quick != null && insightsCacheKey == key) {
+            onProgress?.invoke(quick.size, quick.size)
+            return@runCatching quick
+        }
+        insightsMutex.lock()
+        try {
+            val cached = insightsCacheItems
+            if (cached != null && insightsCacheKey == key) {
+                onProgress?.invoke(cached.size, cached.size)
+                return@runCatching cached
+            }
+            val api = apiFor()
+            val all = ArrayList<BaseItemDto>()
+            var pageSize = 150
+            var startIndex = 0
+            var totalCount: Int? = null
+            var useLiteFields = false
+            var peopleMissing = false
+
+            suspend fun fetchPage(start: Int, lim: Int, lite: Boolean) = api.getItems(
+                userId = session.userId,
+                includeItemTypes = "Movie",
+                recursive = true,
+                sortBy = "ProductionYear,SortName",
+                sortOrder = "Ascending",
+                startIndex = start,
+                limit = lim,
+                fields = if (lite) JellyfinApi.INSIGHTS_FIELDS_LITE else JellyfinApi.INSIGHTS_FIELDS,
+                enableUserData = true,
+                enableImageTypes = "Primary"
+            )
+
+            while (startIndex < maxTotal) {
+                val res = try {
+                    fetchPage(startIndex, pageSize, useLiteFields)
+                } catch (e: Throwable) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    if (pageSize > 50) {
+                        pageSize = 50
+                        try {
+                            fetchPage(startIndex, pageSize, useLiteFields)
+                        } catch (e2: Throwable) {
+                            if (e2 is kotlinx.coroutines.CancellationException) throw e2
+                            if (!useLiteFields) {
+                                useLiteFields = true
+                                peopleMissing = true
+                                fetchPage(startIndex, pageSize, true)
+                            } else throw e2
+                        }
+                    } else if (!useLiteFields) {
+                        useLiteFields = true
+                        peopleMissing = true
+                        fetchPage(startIndex, pageSize, true)
+                    } else throw e
+                }
+                if (res.totalRecordCount > 0) totalCount = res.totalRecordCount
+                if (res.items.isEmpty()) break
+                all.addAll(res.items)
+                startIndex += res.items.size
+                onProgress?.invoke(all.size, (totalCount ?: all.size).coerceAtMost(maxTotal))
+                if (totalCount != null && startIndex >= totalCount) break
+            }
+
+            val deduped = all.distinctBy { it.id }
+            insightsPeopleMissing = peopleMissing
+            insightsCacheKey = key
+            insightsCacheItems = deduped
+            deduped
+        } finally {
+            insightsMutex.unlock()
+        }
     }
 
     suspend fun getRandomMoviePool(

@@ -94,6 +94,7 @@ interface JellyfinApi {
         @Query("IsFavorite") isFavorite: Boolean? = null,
         @Query("Filters") filters: String? = null,
         @Query("ListItemIds") listItemIds: String? = null,
+        @Query("EnableUserData") enableUserData: Boolean? = null,
         @Query("EnableImageTypes") enableImageTypes: String = "Primary,Backdrop,Thumb,Logo"
     ): ItemsResponse
 
@@ -262,6 +263,10 @@ interface JellyfinApi {
     companion object {
         const val DEFAULT_FIELDS =
             "Overview,Genres,ProductionLocations,CommunityRating,CriticRating,OfficialRating,DateCreated,PremiereDate,PrimaryImageAspectRatio,People,OriginalTitle,MediaSources"
+        const val INSIGHTS_FIELDS =
+            "Genres,ProductionLocations,CommunityRating,PremiereDate,PrimaryImageAspectRatio,People"
+        const val INSIGHTS_FIELDS_LITE =
+            "Genres,ProductionLocations,CommunityRating,PremiereDate,PrimaryImageAspectRatio"
         const val EPISODE_LIST_FIELDS =
             "Overview,PrimaryImageTag,RunTimeTicks,DateCreated,PremiereDate"
         const val DETAIL_FIELDS =

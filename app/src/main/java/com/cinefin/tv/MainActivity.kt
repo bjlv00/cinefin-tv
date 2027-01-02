@@ -484,7 +484,11 @@ private fun CinefinRoot(
                         prev.startsWith("person_") ||
                         prev.startsWith("player_") ||
                         prev.startsWith("elplayer_") ||
-                        prev == "year_summary"
+                        prev == "year_summary" ||
+                        prev == "six_degrees" ||
+                        prev == "cinema_atlas" ||
+                        prev == "cinephile_dna" ||
+                        prev == "film_history"
                     if (prev != screenKey && isSubpageExit) {
                         val stillInStack = navigator.backStack.any { dest ->
                             val k = when (dest) {
