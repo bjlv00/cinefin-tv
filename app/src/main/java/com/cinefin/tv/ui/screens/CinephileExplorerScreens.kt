@@ -3,6 +3,9 @@ package com.cinefin.tv.ui.screens
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -82,6 +85,99 @@ internal val TV_COUNTRY_COORDS = mapOf(
     "Japón" to (36.2f to 138.2f), "Corea del Sur" to (36f to 128f), "Tailandia" to (15f to 101f),
     "Australia" to (-25f to 134f), "Nueva Zelanda" to (-41f to 174f)
 )
+
+@Composable
+fun ExploreHubScreen(
+    onOpenSixDegrees: () -> Unit,
+    onOpenAtlas: () -> Unit,
+    onOpenDna: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenYearSummary: () -> Unit
+) {
+    val s = LocalStrings.current
+    val cards = listOf(
+        Triple(
+            if (s.isEnglish) "01 · GRAPH" else "01 · GRAFO",
+            if (s.isEnglish) "Six degrees of cinema" else "Seis grados de cine",
+            Pair(if (s.isEnglish) "Find the shortest chain of directors and actors between any two films." else "Encuentra la cadena más corta de directores e intérpretes entre dos películas.", onOpenSixDegrees)
+        ),
+        Triple(
+            if (s.isEnglish) "02 · GEOGRAPHY" else "02 · GEOGRAFÍA",
+            if (s.isEnglish) "Cinema Atlas & Passport" else "Atlas y Pasaporte cinéfilo",
+            Pair(if (s.isEnglish) "Nocturnal world map of your library, visited countries and pending ones." else "Mapa nocturno por país, países visitados y cinematografías pendientes.", onOpenAtlas)
+        ),
+        Triple(
+            if (s.isEnglish) "03 · PROFILE" else "03 · PERFIL",
+            if (s.isEnglish) "Your Cinephile DNA" else "Tu ADN cinéfilo",
+            Pair(if (s.isEnglish) "Watch habits, favorite decades, classic ratio and directors to discover." else "Hábitos, décadas favoritas, porcentaje clásico y deudas pendientes.", onOpenDna)
+        ),
+        Triple(
+            if (s.isEnglish) "04 · MUSEUM" else "04 · MUSEO",
+            if (s.isEnglish) "History of cinema" else "Historia del cine",
+            Pair(if (s.isEnglish) "Timeline from 1895 to today with your progress by era." else "Recorrido cronológico de 1895 a hoy con tu progreso por épocas.", onOpenHistory)
+        ),
+        Triple(
+            if (s.isEnglish) "05 · REVIEW" else "05 · BALANCE",
+            if (s.isEnglish) "Year in review" else "Resumen del año",
+            Pair(if (s.isEnglish) "Your movies, hours, average rating and top directors this year." else "Tus películas, horas vistas, nota media y directores destacados del año.", onOpenYearSummary)
+        )
+    )
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(CinefinColors.Background),
+        contentPadding = PaddingValues(horizontal = 42.dp, vertical = 34.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                CinefinSectionHeader(
+                    title = if (s.isEnglish) "Explore your library" else "Explorar tu filmoteca",
+                    eyebrow = if (s.isEnglish) "CINEPHILE EXPLORER" else "EXPLORADOR CINÉFILO"
+                )
+                Text(
+                    text = if (s.isEnglish) "Powered by your local incremental index for instant browsing." else "Impulsado por tu índice local incremental para recorrer toda tu colección al instante.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CinefinColors.TextSecondary
+                )
+            }
+        }
+        items(cards.chunked(2)) { row ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                row.forEach { (eyebrow, title, pair) ->
+                    val (desc, action) = pair
+                    var focused by remember { mutableStateOf(false) }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        CinefinColors.Accent.copy(alpha = if (focused) 0.22f else 0.11f),
+                                        CinefinColors.Surface
+                                    )
+                                ),
+                                RoundedCornerShape(14.dp)
+                            )
+                            .border(
+                                width = if (focused) 2.dp else 1.dp,
+                                color = if (focused) CinefinColors.AccentFocus else CinefinColors.Accent.copy(alpha = 0.28f),
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .onFocusChanged { focused = it.isFocused }
+                            .clickable(onClick = action)
+                            .padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(eyebrow, style = MaterialTheme.typography.labelSmall, color = CinefinColors.Accent)
+                        Text(title, style = MaterialTheme.typography.titleLarge, color = if (focused) CinefinColors.AccentFocus else CinefinColors.TextPrimary)
+                        Text(desc, style = MaterialTheme.typography.bodySmall, color = CinefinColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
 
 @Composable
 fun ExplorerHeader(

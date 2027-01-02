@@ -55,6 +55,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
@@ -252,13 +253,14 @@ fun CinefinSidebarRail(
             modifier = Modifier.padding(horizontal = if (railHasFocus) 10.dp else 0.dp)
         )
 
-        Spacer(Modifier.height(40.dp))
+        Spacer(Modifier.height(26.dp))
 
         val s = LocalStrings.current
         val mainTabs = buildList {
             add(Triple(TopTab.HOME, s.navHome, Icons.Rounded.Home))
             add(Triple(TopTab.COLLECTIONS, s.navCollections, Icons.Rounded.CollectionsBookmark))
             add(Triple(TopTab.CATALOG, s.navCatalog, Icons.Rounded.Movie))
+            add(Triple(TopTab.EXPLORE, if (s.isEnglish) "Explore" else "Explorar", Icons.Rounded.Explore))
             add(Triple(TopTab.FAVORITES, if (s.isEnglish) "Favorites" else "Favoritos", Icons.Rounded.Favorite))
             add(Triple(TopTab.SEARCH, s.navSearch, Icons.Rounded.Search))
             add(Triple(TopTab.HISTORY, s.navHistory, Icons.Rounded.History))
@@ -269,7 +271,7 @@ fun CinefinSidebarRail(
 
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
             horizontalAlignment = if (railHasFocus) Alignment.Start else Alignment.CenterHorizontally
         ) {
             mainTabs.forEach { (tab, label, icon) ->

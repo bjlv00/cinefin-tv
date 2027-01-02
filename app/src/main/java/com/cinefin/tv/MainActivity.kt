@@ -548,6 +548,13 @@ private fun CinefinRoot(
                             },
                             onOpenRandomPicker = { showRandomPicker = true }
                         )
+                        TopTab.EXPLORE -> com.cinefin.tv.ui.screens.ExploreHubScreen(
+                            onOpenSixDegrees = { navigator.navigate(AppDestination.SixDegrees) },
+                            onOpenAtlas = { navigator.navigate(AppDestination.CinemaAtlas) },
+                            onOpenDna = { navigator.navigate(AppDestination.CinephileDna) },
+                            onOpenHistory = { navigator.navigate(AppDestination.FilmHistory) },
+                            onOpenYearSummary = { navigator.navigate(AppDestination.YearSummary) }
+                        )
                         TopTab.SEARCH -> SearchScreen(
                             repository = repository,
                             remoteQuery = pendingRemoteQuery,

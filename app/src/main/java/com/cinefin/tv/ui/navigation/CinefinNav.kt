@@ -6,6 +6,7 @@ enum class TopTab {
     HOME,
     COLLECTIONS,
     CATALOG,
+    EXPLORE,
     FAVORITES,
     SEARCH,
     HISTORY,
