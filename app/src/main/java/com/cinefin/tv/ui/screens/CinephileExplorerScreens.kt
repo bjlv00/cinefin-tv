@@ -88,13 +88,35 @@ fun ExplorerHeader(
     title: String,
     eyebrow: String,
     onBack: () -> Unit,
-    onGoHome: () -> Unit
+    onGoHome: () -> Unit,
+    onReindex: (() -> Unit)? = null,
+    lastSyncAt: Long = 0L
 ) {
     val s = LocalStrings.current
+    val stamp = remember(lastSyncAt, s.isEnglish) {
+        if (lastSyncAt <= 0L) "" else java.text.SimpleDateFormat("dd MMM HH:mm", if (s.isEnglish) java.util.Locale.ENGLISH else java.util.Locale("es", "ES"))
+            .format(java.util.Date(lastSyncAt))
+    }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(horizontal = 42.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             CinefinButton(text = s.back, icon = Icons.AutoMirrored.Rounded.ArrowBack, primary = false, onClick = onBack)
             CinefinButton(text = if (s.isEnglish) "Home" else "Inicio", icon = Icons.Rounded.Home, primary = false, onClick = onGoHome)
+            if (onReindex != null) {
+                CinefinButton(
+                    text = if (s.isEnglish) "Reindex" else "Reindexar",
+                    icon = Icons.Rounded.Refresh,
+                    primary = false,
+                    onClick = onReindex
+                )
+            }
+            if (stamp.isNotEmpty()) {
+                Text(
+                    text = "${if (s.isEnglish) "Local index" else "Índice local"}: $stamp",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CinefinColors.TextSecondary,
+                    modifier = Modifier.padding(start = 6.dp)
+                )
+            }
         }
         CinefinSectionHeader(title = title, eyebrow = eyebrow)
     }
@@ -151,6 +173,8 @@ fun SixDegreesScreen(
     val s = LocalStrings.current
     val scope = rememberCoroutineScope()
     var reloadKey by remember { mutableIntStateOf(0) }
+    var forceFullNext by remember { mutableStateOf(false) }
+    var lastSyncAt by remember { mutableStateOf(0L) }
     var progressText by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var movies by remember { mutableStateOf<List<BaseItemDto>?>(null) }
@@ -218,12 +242,14 @@ fun SixDegreesScreen(
         errorMsg = null
         movies = null
         progressText = ""
-        val result = repository.getLibraryMoviesForInsights { done, total ->
+        val result = repository.getLibraryMoviesForInsights(forceFull = forceFullNext) { done, total ->
             progressText = "$done${if (total > done) " / $total" else ""}"
         }
+        forceFullNext = false
         result.onFailure { err ->
             errorMsg = err.message ?: (if (s.isEnglish) "Could not load library." else "No se pudo cargar la biblioteca.")
         }.onSuccess { loaded ->
+            lastSyncAt = repository.insightsLastSyncAt
             peopleMissing = repository.insightsPeopleMissing
             val (mMap, pMap, g, conn) = withContext(Dispatchers.Default) {
                 val mm = loaded.associateBy { it.id }
@@ -263,6 +289,11 @@ fun SixDegreesScreen(
                     movieB = pick.second
                     path = pick.third
                 }
+            }
+            val updated = repository.syncInsightsDeltaIfStale()
+            if (updated != null) {
+                lastSyncAt = repository.insightsLastSyncAt
+                movies = updated
             }
         }
     }
@@ -318,7 +349,9 @@ fun SixDegreesScreen(
                 title = title,
                 eyebrow = "${connectedMovies.size} ${if (s.isEnglish) "FILMS INDEXED" else "PELÍCULAS INDEXADAS"}",
                 onBack = onBack,
-                onGoHome = onGoHome
+                onGoHome = onGoHome,
+                onReindex = { forceFullNext = true; reloadKey++ },
+                lastSyncAt = lastSyncAt
             )
         }
         item {
@@ -426,6 +459,8 @@ fun CinemaAtlasScreen(
 ) {
     val s = LocalStrings.current
     var reloadKey by remember { mutableIntStateOf(0) }
+    var forceFullNext by remember { mutableStateOf(false) }
+    var lastSyncAt by remember { mutableStateOf(0L) }
     var progressText by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var countries by remember { mutableStateOf<List<AtlasCountryStat>?>(null) }
@@ -436,14 +471,10 @@ fun CinemaAtlasScreen(
         errorMsg = null
         countries = null
         progressText = ""
-        repository.getLibraryMoviesForInsights { done, total ->
-            progressText = "$done${if (total > done) " / $total" else ""}"
-        }.onFailure { err ->
-            errorMsg = err.message ?: (if (s.isEnglish) "Could not load library." else "No se pudo cargar la biblioteca.")
-        }.onSuccess { loaded ->
-            countries = withContext(Dispatchers.Default) {
+        val buildCountries: suspend (List<BaseItemDto>) -> List<AtlasCountryStat> = { list ->
+            withContext(Dispatchers.Default) {
                 val map = HashMap<String, MutableList<BaseItemDto>>()
-                loaded.forEach { m ->
+                list.forEach { m ->
                     m.normalizedCountries.toSet().forEach { c ->
                         if (c.isNotBlank()) map.getOrPut(c) { mutableListOf() }.add(m)
                     }
@@ -451,6 +482,21 @@ fun CinemaAtlasScreen(
                 map.entries.map { (name, items) ->
                     AtlasCountryStat(name, items.size, items.count { it.isPlayed }, items.sortedByDescending { it.communityRating ?: 0f })
                 }.sortedByDescending { it.total }
+            }
+        }
+        val reqFull = forceFullNext
+        forceFullNext = false
+        repository.getLibraryMoviesForInsights(forceFull = reqFull) { done, total ->
+            progressText = "$done${if (total > done) " / $total" else ""}"
+        }.onFailure { err ->
+            errorMsg = err.message ?: (if (s.isEnglish) "Could not load library." else "No se pudo cargar la biblioteca.")
+        }.onSuccess { loaded ->
+            lastSyncAt = repository.insightsLastSyncAt
+            countries = buildCountries(loaded)
+            val updated = repository.syncInsightsDeltaIfStale()
+            if (updated != null) {
+                lastSyncAt = repository.insightsLastSyncAt
+                countries = buildCountries(updated)
             }
         }
     }
@@ -494,7 +540,9 @@ fun CinemaAtlasScreen(
                 title = title,
                 eyebrow = "✦ $visitedCount / ${all.size} ${if (s.isEnglish) "VISITED" else "PAÍSES VISITADOS"} · ${all.size - visitedCount} ${if (s.isEnglish) "PENDING" else "PENDIENTES"}",
                 onBack = onBack,
-                onGoHome = onGoHome
+                onGoHome = onGoHome,
+                onReindex = { forceFullNext = true; reloadKey++ },
+                lastSyncAt = lastSyncAt
             )
         }
         item {
@@ -614,6 +662,8 @@ fun CinephileDnaScreen(
 ) {
     val s = LocalStrings.current
     var reloadKey by remember { mutableIntStateOf(0) }
+    var forceFullNext by remember { mutableStateOf(false) }
+    var lastSyncAt by remember { mutableStateOf(0L) }
     var progressText by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var loaded by remember { mutableStateOf<List<BaseItemDto>?>(null) }
@@ -623,13 +673,22 @@ fun CinephileDnaScreen(
         errorMsg = null
         loaded = null
         progressText = ""
-        repository.getLibraryMoviesForInsights { done, total ->
+        val reqFull = forceFullNext
+        forceFullNext = false
+        repository.getLibraryMoviesForInsights(forceFull = reqFull) { done, total ->
             progressText = "$done${if (total > done) " / $total" else ""}"
         }.onFailure { err ->
             errorMsg = err.message ?: (if (s.isEnglish) "Could not load library." else "No se pudo cargar la biblioteca.")
         }.onSuccess {
+            lastSyncAt = repository.insightsLastSyncAt
             peopleMissing = repository.insightsPeopleMissing
             loaded = it
+            val updated = repository.syncInsightsDeltaIfStale()
+            if (updated != null) {
+                lastSyncAt = repository.insightsLastSyncAt
+                peopleMissing = repository.insightsPeopleMissing
+                loaded = updated
+            }
         }
     }
 
@@ -700,7 +759,9 @@ fun CinephileDnaScreen(
                 title = title,
                 eyebrow = "${played.size} / ${movies.size} ${if (s.isEnglish) "FILMS WATCHED" else "PELÍCULAS VISTAS"}",
                 onBack = onBack,
-                onGoHome = onGoHome
+                onGoHome = onGoHome,
+                onReindex = { forceFullNext = true; reloadKey++ },
+                lastSyncAt = lastSyncAt
             )
         }
         item {
@@ -791,6 +852,8 @@ fun FilmHistoryScreen(
 ) {
     val s = LocalStrings.current
     var reloadKey by remember { mutableIntStateOf(0) }
+    var forceFullNext by remember { mutableStateOf(false) }
+    var lastSyncAt by remember { mutableStateOf(0L) }
     var progressText by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var loaded by remember { mutableStateOf<List<BaseItemDto>?>(null) }
@@ -799,12 +862,20 @@ fun FilmHistoryScreen(
         errorMsg = null
         loaded = null
         progressText = ""
-        repository.getLibraryMoviesForInsights { done, total ->
+        val reqFull = forceFullNext
+        forceFullNext = false
+        repository.getLibraryMoviesForInsights(forceFull = reqFull) { done, total ->
             progressText = "$done${if (total > done) " / $total" else ""}"
         }.onFailure { err ->
             errorMsg = err.message ?: (if (s.isEnglish) "Could not load library." else "No se pudo cargar la biblioteca.")
         }.onSuccess {
+            lastSyncAt = repository.insightsLastSyncAt
             loaded = it
+            val updated = repository.syncInsightsDeltaIfStale()
+            if (updated != null) {
+                lastSyncAt = repository.insightsLastSyncAt
+                loaded = updated
+            }
         }
     }
 
@@ -851,7 +922,9 @@ fun FilmHistoryScreen(
                 title = title,
                 eyebrow = "1895 → ${Calendar.getInstance().get(Calendar.YEAR)} · ${movies.size} ${if (s.isEnglish) "FILMS" else "PELÍCULAS"}",
                 onBack = onBack,
-                onGoHome = onGoHome
+                onGoHome = onGoHome,
+                onReindex = { forceFullNext = true; reloadKey++ },
+                lastSyncAt = lastSyncAt
             )
         }
         if (movies.isEmpty()) {

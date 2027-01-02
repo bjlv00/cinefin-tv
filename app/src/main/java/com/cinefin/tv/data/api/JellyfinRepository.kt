@@ -5,6 +5,8 @@ import com.cinefin.tv.data.local.SessionState
 import com.cinefin.tv.data.model.AuthenticationRequest
 import com.cinefin.tv.data.model.AuthenticationResult
 import com.cinefin.tv.data.model.BaseItemDto
+import com.cinefin.tv.data.model.BaseItemPerson
+import com.cinefin.tv.data.model.UserItemDataDto
 import com.cinefin.tv.data.model.FiltersResponse
 import com.cinefin.tv.data.model.MediaSegmentDto
 import com.cinefin.tv.data.model.MediaSourceInfo
@@ -96,6 +98,16 @@ data class ExternalSubtitleTrack(
     val language: String?,
     val url: String,
     val mimeType: String
+)
+
+@kotlinx.serialization.Serializable
+private data class InsightsIndexRecord(
+    val version: Int = 1,
+    val key: String = "",
+    val lastSyncAt: Long = 0L,
+    val lastFullSyncAt: Long = 0L,
+    val peopleMissing: Boolean = false,
+    val items: List<BaseItemDto> = emptyList()
 )
 
 class JellyfinRepository(
@@ -907,93 +919,311 @@ class JellyfinRepository(
     }
 
     private val insightsMutex = kotlinx.coroutines.sync.Mutex()
+    private val insightsSyncMutex = kotlinx.coroutines.sync.Mutex()
     @Volatile private var insightsCacheKey: String = ""
     @Volatile private var insightsCacheItems: List<BaseItemDto>? = null
     @Volatile var insightsPeopleMissing: Boolean = false
         private set
+    @Volatile var insightsLastSyncAt: Long = 0L
+        private set
+    @Volatile private var insightsLastFullSyncAt: Long = 0L
 
-    fun clearInsightsCache() {
+    private fun insightsCacheFile(): File? {
+        val dir = cacheDir ?: return null
+        val uid = session.userId.ifBlank { return null }
+        val srvHash = session.serverUrl.hashCode().toUInt().toString(16)
+        val safeUid = uid.filter { it.isLetterOrDigit() }.take(16)
+        return File(dir, "cinefin_insights_v1_${srvHash}_$safeUid.json")
+    }
+
+    private fun compactInsightsItem(m: BaseItemDto): BaseItemDto = BaseItemDto(
+        id = m.id,
+        name = m.name,
+        type = "Movie",
+        productionYear = m.productionYear,
+        premiereDate = m.premiereDate,
+        communityRating = m.communityRating,
+        runTimeTicks = m.runTimeTicks,
+        genres = m.genres.take(6),
+        productionLocations = m.productionLocations.take(6),
+        imageTags = m.imageTags["Primary"]?.let { mapOf("Primary" to it) } ?: emptyMap(),
+        userData = UserItemDataDto(played = m.isPlayed),
+        people = m.people.take(14).filter { it.id.isNotBlank() && it.name.isNotBlank() }.map { p ->
+            BaseItemPerson(name = p.name, id = p.id, type = p.type, primaryImageTag = p.primaryImageTag)
+        }
+    )
+
+    private fun readInsightsDisk(expectedKey: String): InsightsIndexRecord? = runCatching {
+        val file = insightsCacheFile() ?: return@runCatching null
+        if (!file.exists()) return@runCatching null
+        val rec = json.decodeFromString<InsightsIndexRecord>(file.readText())
+        if (rec.version == 1 && rec.key == expectedKey && rec.items.isNotEmpty()) rec else null
+    }.getOrNull()
+
+    private fun writeInsightsDisk(rec: InsightsIndexRecord) {
+        runCatching {
+            val file = insightsCacheFile() ?: return
+            val tmp = File(file.parentFile, file.name + ".tmp")
+            tmp.writeText(json.encodeToString(rec))
+            if (file.exists()) file.delete()
+            if (!tmp.renameTo(file)) tmp.copyTo(file, overwrite = true).also { tmp.delete() }
+        }
+    }
+
+    fun clearInsightsCache(wipeDisk: Boolean = true) {
+        if (wipeDisk) runCatching { insightsCacheFile()?.delete() }
         insightsCacheKey = ""
         insightsCacheItems = null
         insightsPeopleMissing = false
+        insightsLastSyncAt = 0L
+        insightsLastFullSyncAt = 0L
+    }
+
+    private suspend fun fetchInsightsFullInternal(
+        maxTotal: Int = 2500,
+        onProgress: ((loaded: Int, total: Int) -> Unit)? = null
+    ): Pair<List<BaseItemDto>, Boolean> {
+        val api = apiFor()
+        val all = ArrayList<BaseItemDto>()
+        var pageSize = 150
+        var startIndex = 0
+        var totalCount: Int? = null
+        var useLiteFields = false
+        var peopleMissing = false
+
+        suspend fun fetchPage(start: Int, lim: Int, lite: Boolean) = api.getItems(
+            userId = session.userId,
+            includeItemTypes = "Movie",
+            recursive = true,
+            sortBy = "ProductionYear,SortName",
+            sortOrder = "Ascending",
+            startIndex = start,
+            limit = lim,
+            fields = if (lite) JellyfinApi.INSIGHTS_FIELDS_LITE else JellyfinApi.INSIGHTS_FIELDS,
+            enableUserData = true,
+            enableImageTypes = "Primary"
+        )
+
+        while (startIndex < maxTotal) {
+            val res = try {
+                fetchPage(startIndex, pageSize, useLiteFields)
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (pageSize > 50) {
+                    pageSize = 50
+                    try {
+                        fetchPage(startIndex, pageSize, useLiteFields)
+                    } catch (e2: Throwable) {
+                        if (e2 is kotlinx.coroutines.CancellationException) throw e2
+                        if (!useLiteFields) {
+                            useLiteFields = true
+                            peopleMissing = true
+                            fetchPage(startIndex, pageSize, true)
+                        } else throw e2
+                    }
+                } else if (!useLiteFields) {
+                    useLiteFields = true
+                    peopleMissing = true
+                    fetchPage(startIndex, pageSize, true)
+                } else throw e
+            }
+            if (res.totalRecordCount > 0) totalCount = res.totalRecordCount
+            if (res.items.isEmpty()) break
+            res.items.forEach { all.add(compactInsightsItem(it)) }
+            startIndex += res.items.size
+            onProgress?.invoke(all.size, (totalCount ?: all.size).coerceAtMost(maxTotal))
+            if (totalCount != null && startIndex >= totalCount) break
+        }
+        return all.distinctBy { it.id } to peopleMissing
     }
 
     suspend fun getLibraryMoviesForInsights(
         maxTotal: Int = 2500,
+        forceFull: Boolean = false,
         onProgress: ((loaded: Int, total: Int) -> Unit)? = null
     ): Result<List<BaseItemDto>> = runCatching {
         val key = "${session.serverUrl}|${session.userId}"
-        val quick = insightsCacheItems
-        if (quick != null && insightsCacheKey == key) {
-            onProgress?.invoke(quick.size, quick.size)
-            return@runCatching quick
+        if (!forceFull) {
+            val quick = insightsCacheItems
+            if (quick != null && insightsCacheKey == key) {
+                onProgress?.invoke(quick.size, quick.size)
+                return@runCatching quick
+            }
         }
         insightsMutex.lock()
         try {
-            val cached = insightsCacheItems
-            if (cached != null && insightsCacheKey == key) {
-                onProgress?.invoke(cached.size, cached.size)
-                return@runCatching cached
-            }
-            val api = apiFor()
-            val all = ArrayList<BaseItemDto>()
-            var pageSize = 150
-            var startIndex = 0
-            var totalCount: Int? = null
-            var useLiteFields = false
-            var peopleMissing = false
-
-            suspend fun fetchPage(start: Int, lim: Int, lite: Boolean) = api.getItems(
-                userId = session.userId,
-                includeItemTypes = "Movie",
-                recursive = true,
-                sortBy = "ProductionYear,SortName",
-                sortOrder = "Ascending",
-                startIndex = start,
-                limit = lim,
-                fields = if (lite) JellyfinApi.INSIGHTS_FIELDS_LITE else JellyfinApi.INSIGHTS_FIELDS,
-                enableUserData = true,
-                enableImageTypes = "Primary"
-            )
-
-            while (startIndex < maxTotal) {
-                val res = try {
-                    fetchPage(startIndex, pageSize, useLiteFields)
-                } catch (e: Throwable) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    if (pageSize > 50) {
-                        pageSize = 50
-                        try {
-                            fetchPage(startIndex, pageSize, useLiteFields)
-                        } catch (e2: Throwable) {
-                            if (e2 is kotlinx.coroutines.CancellationException) throw e2
-                            if (!useLiteFields) {
-                                useLiteFields = true
-                                peopleMissing = true
-                                fetchPage(startIndex, pageSize, true)
-                            } else throw e2
-                        }
-                    } else if (!useLiteFields) {
-                        useLiteFields = true
-                        peopleMissing = true
-                        fetchPage(startIndex, pageSize, true)
-                    } else throw e
+            if (!forceFull) {
+                val cached = insightsCacheItems
+                if (cached != null && insightsCacheKey == key) {
+                    onProgress?.invoke(cached.size, cached.size)
+                    return@runCatching cached
                 }
-                if (res.totalRecordCount > 0) totalCount = res.totalRecordCount
-                if (res.items.isEmpty()) break
-                all.addAll(res.items)
-                startIndex += res.items.size
-                onProgress?.invoke(all.size, (totalCount ?: all.size).coerceAtMost(maxTotal))
-                if (totalCount != null && startIndex >= totalCount) break
+                val disk = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { readInsightsDisk(key) }
+                if (disk != null) {
+                    insightsCacheKey = key
+                    insightsCacheItems = disk.items
+                    insightsPeopleMissing = disk.peopleMissing
+                    insightsLastSyncAt = disk.lastSyncAt
+                    insightsLastFullSyncAt = disk.lastFullSyncAt
+                    onProgress?.invoke(disk.items.size, disk.items.size)
+                    return@runCatching disk.items
+                }
             }
-
-            val deduped = all.distinctBy { it.id }
+            val (items, peopleMissing) = fetchInsightsFullInternal(maxTotal, onProgress)
+            val now = System.currentTimeMillis()
             insightsPeopleMissing = peopleMissing
             insightsCacheKey = key
-            insightsCacheItems = deduped
-            deduped
+            insightsCacheItems = items
+            insightsLastSyncAt = now
+            insightsLastFullSyncAt = now
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                writeInsightsDisk(InsightsIndexRecord(1, key, now, now, peopleMissing, items))
+            }
+            items
         } finally {
             insightsMutex.unlock()
+        }
+    }
+
+    /**
+     * Reconciles new movies (by DateCreated), deleted movies, and Played flags in the background.
+     * Returns updated movie list if anything changed, or null if up-to-date / skipped / offline.
+     */
+    suspend fun syncInsightsDeltaIfStale(forceDelta: Boolean = false): List<BaseItemDto>? {
+        val key = "${session.serverUrl}|${session.userId}"
+        val existing = insightsCacheItems ?: return null
+        if (insightsCacheKey != key) return null
+        val now = System.currentTimeMillis()
+        val deltaCooldownMs = 10L * 60L * 1000L
+        val fullRefreshMs = 14L * 24L * 60L * 60L * 1000L
+        val staleDelta = forceDelta || (now - insightsLastSyncAt > deltaCooldownMs)
+        val staleFull = now - insightsLastFullSyncAt > fullRefreshMs
+        val retryPeople = insightsPeopleMissing && (now - insightsLastSyncAt > 24L * 60L * 60L * 1000L)
+        if (!staleDelta && !staleFull && !retryPeople) return null
+        if (!insightsSyncMutex.tryLock()) return null
+        return try {
+            if (staleFull || retryPeople) {
+                val (items, peopleMissing) = fetchInsightsFullInternal()
+                val ts = System.currentTimeMillis()
+                insightsCacheItems = items
+                insightsPeopleMissing = peopleMissing
+                insightsLastSyncAt = ts
+                insightsLastFullSyncAt = ts
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    writeInsightsDisk(InsightsIndexRecord(1, key, ts, ts, peopleMissing, items))
+                }
+                return items
+            }
+
+            val api = apiFor()
+            val map = LinkedHashMap<String, BaseItemDto>(existing.size + 32)
+            existing.forEach { map[it.id] = it }
+            val knownBefore = HashSet(map.keys)
+            val fields = if (insightsPeopleMissing) JellyfinApi.INSIGHTS_FIELDS_LITE else JellyfinApi.INSIGHTS_FIELDS
+            var changed = false
+
+            // 1) New movies sorted by DateCreated desc (stop as soon as a page has no unseen items)
+            var start = 0
+            while (start < 500) {
+                val res = runCatching {
+                    api.getItems(
+                        userId = session.userId,
+                        includeItemTypes = "Movie",
+                        recursive = true,
+                        sortBy = "DateCreated,SortName",
+                        sortOrder = "Descending",
+                        startIndex = start,
+                        limit = 100,
+                        fields = fields,
+                        enableUserData = true,
+                        enableImageTypes = "Primary"
+                    )
+                }.getOrNull() ?: break
+                if (res.items.isEmpty()) break
+                var unseen = 0
+                res.items.forEach { it ->
+                    if (it.id !in knownBefore) {
+                        map[it.id] = compactInsightsItem(it)
+                        unseen++
+                        changed = true
+                    }
+                }
+                if (unseen == 0) break
+                start += res.items.size
+                if (res.totalRecordCount > 0 && start >= res.totalRecordCount) break
+            }
+
+            // 2) Lightweight reconciliation of deletions & Played state across the entire movie library
+            val liveIds = HashSet<String>()
+            val playedIds = HashSet<String>()
+            var reconOk = true
+            var rStart = 0
+            while (rStart < 5000) {
+                val res = runCatching {
+                    api.getItems(
+                        userId = session.userId,
+                        includeItemTypes = "Movie",
+                        recursive = true,
+                        startIndex = rStart,
+                        limit = 500,
+                        fields = "PrimaryImageAspectRatio",
+                        enableImages = false,
+                        enableUserData = true
+                    )
+                }.getOrNull()
+                if (res == null) { reconOk = false; break }
+                if (res.items.isEmpty()) break
+                res.items.forEach {
+                    liveIds.add(it.id)
+                    if (it.isPlayed) playedIds.add(it.id)
+                }
+                rStart += res.items.size
+                if (res.totalRecordCount > 0 && rStart >= res.totalRecordCount) break
+            }
+
+            if (reconOk && liveIds.isNotEmpty()) {
+                val deleted = map.keys.filter { it !in liveIds }
+                if (deleted.isNotEmpty()) {
+                    deleted.forEach { map.remove(it) }
+                    changed = true
+                }
+                map.entries.toList().forEach { (id, dto) ->
+                    val shouldPlayed = id in playedIds
+                    if (dto.isPlayed != shouldPlayed) {
+                        map[id] = dto.copy(userData = (dto.userData ?: UserItemDataDto()).copy(played = shouldPlayed))
+                        changed = true
+                    }
+                }
+                val missing = liveIds.filter { !map.containsKey(it) }.take(250)
+                missing.chunked(50).forEach { chunk ->
+                    val res = runCatching {
+                        api.getItems(
+                            userId = session.userId,
+                            includeItemTypes = "Movie",
+                            recursive = true,
+                            ids = chunk.joinToString(","),
+                            fields = fields,
+                            enableUserData = true,
+                            enableImageTypes = "Primary"
+                        )
+                    }.getOrNull() ?: return@forEach
+                    res.items.forEach { map[it.id] = compactInsightsItem(it); changed = true }
+                }
+            }
+
+            val ts = System.currentTimeMillis()
+            val updated = map.values.sortedWith(compareBy({ it.productionYear ?: 0 }, { it.name.lowercase() }))
+            insightsCacheItems = updated
+            insightsLastSyncAt = ts
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                writeInsightsDisk(InsightsIndexRecord(1, key, ts, insightsLastFullSyncAt, insightsPeopleMissing, updated))
+            }
+            if (changed) updated else null
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            null
+        } finally {
+            insightsSyncMutex.unlock()
         }
     }
 
